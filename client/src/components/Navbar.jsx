@@ -1,4 +1,4 @@
-import { Coins, Crown, Flame, MessageSquareHeart, Share2, Sparkles, Users } from 'lucide-react';
+import { Coins, Crown, Flame, MessageSquareHeart, Share2, Sparkles, UserRound, Users } from 'lucide-react';
 
 export default function Navbar({
   user,
@@ -100,23 +100,27 @@ export default function Navbar({
 
             <button
               onClick={onOpenPro}
-              className={`hidden items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition sm:flex ${
+              className={`flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition sm:gap-1.5 sm:px-3 sm:text-xs ${
                 user?.isPro
                   ? 'border border-fuchsia-400/40 bg-gradient-to-r from-violet-500/25 to-fuchsia-500/25 text-fuchsia-200'
                   : 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-md shadow-violet-600/25 hover:brightness-110'
               }`}
             >
               <Crown className="h-3.5 w-3.5" />
-              <span>{user?.isPro ? 'PRO' : 'Go Pro'}</span>
+              <span>{user?.isPro ? 'PRO' : 'Pro'}</span>
             </button>
 
             <button
               onClick={onOpenProfile}
-              className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-2 py-1.5 text-xs font-medium text-slate-200 transition hover:border-white/25 hover:bg-white/[0.08] sm:px-2.5"
+              title="Edit Profile, Name & Gender"
+              className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.06] px-2.5 py-1.5 text-xs font-semibold text-slate-100 transition hover:border-violet-400/50 hover:bg-white/[0.12]"
             >
               <span className="text-base leading-none">{user?.avatar || '⚡'}</span>
               <span className="hidden max-w-[90px] truncate md:inline">
                 {user?.nickname || 'Guest'}
+              </span>
+              <span className="rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-violet-200">
+                Profile
               </span>
             </button>
           </div>
@@ -151,9 +155,9 @@ export default function Navbar({
         />
         <MobileNavBtn
           active={false}
-          onClick={onOpenPro}
-          icon={<Crown className="h-4 w-4 text-fuchsia-400" />}
-          label={user?.isPro ? 'Pro ✓' : 'Go Pro'}
+          onClick={onOpenProfile}
+          icon={<UserRound className="h-4 w-4 text-violet-300" />}
+          label="Profile"
         />
       </nav>
     </>

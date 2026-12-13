@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Check, Coins, Copy, Crown, Gift, Share2, ShieldAlert, Sparkles, Users, X, Zap } from 'lucide-react';
+import { Check, Coins, Copy, Crown, Gift, MessageSquarePlus, Share2, ShieldAlert, ShieldCheck, Sparkles, Star, UserCheck, Users, X, Zap } from 'lucide-react';
+import { validateDisplayName } from '../utils/nameCheck';
 
 export function WalletModal({
   user,
@@ -148,19 +149,167 @@ export function ProModal({ user, proPlan, onClose, onActivatePro }) {
   );
 }
 
+const GENDER_OPTIONS = [
+  { id: 'male', label: 'Male' },
+  { id: 'female', label: 'Female' },
+  { id: 'nonbinary', label: 'Non-binary' },
+  { id: 'unspecified', label: 'Prefer not to say' },
+];
+
+export function NameSetupModal({ user, avatars = [], regions = [], onClose, onSave }) {
+  const initialName = user?.nickname && !/^Vibe_\d+$/.test(user.nickname) ? user.nickname : '';
+  const [nickname, setNickname] = useState(initialName);
+  const [avatar, setAvatar] = useState(user?.avatar || '⚡');
+  const [gender, setGender] = useState(user?.gender || 'unspecified');
+  const [region, setRegion] = useState(user?.region || 'Global');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    const check = validateDisplayName(nickname);
+    if (!check.ok) {
+      setError(check.error);
+      return;
+    }
+    setError('');
+    setSaving(true);
+    try {
+      await onSave({ nickname: check.cleanName, avatar, gender, region });
+    } catch (err) {
+      setError(err.message || 'Could not save name');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <ModalShell title="What do you call your name?" onClose={onClose}>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-400/25 bg-emerald-500/10 p-3 text-xs text-emerald-100">
+          <UserCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" />
+          <span>
+            Choose a genuine name before starting your chat. Abusive words, links, or fake symbols
+            are blocked to keep chats respectful and verified.
+          </span>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-300">
+            Your Name (2–24 letters)
+          </label>
+          <input
+            autoFocus
+            required
+            value={nickname}
+            onChange={(e) => {
+              setNickname(e.target.value);
+              if (error) setError('');
+            }}
+            maxLength={24}
+            placeholder="e.g. Aarav, Priya, Alex..."
+            className="w-full rounded-xl border border-white/15 bg-black/50 px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
+          />
+          {error && <p className="mt-1.5 text-xs font-semibold text-rose-400">{error}</p>}
+        </div>
+
+        <div>
+          <label className="mb-1.5 block text-xs font-semibold text-slate-300">
+            Your Gender
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            {GENDER_OPTIONS.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => setGender(g.id)}
+                className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                  gender === g.id
+                    ? 'border-violet-400 bg-violet-500/25 text-white'
+                    : 'border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10'
+                }`}
+              >
+                {g.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1.5 block text-xs font-semibold text-slate-300">Pick Avatar</label>
+          <div className="flex flex-wrap gap-2">
+            {avatars.map((a) => (
+              <button
+                type="button"
+                key={a}
+                onClick={() => setAvatar(a)}
+                className={`flex h-9 w-9 items-center justify-center rounded-xl text-lg transition ${
+                  avatar === a
+                    ? 'bg-violet-600 ring-2 ring-violet-300'
+                    : 'border border-white/10 bg-white/5 hover:bg-white/10'
+                }`}
+              >
+                {a}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-300">Your Country / Region</label>
+          <select
+            value={region}
+            onChange={(e) => setRegion(e.target.value)}
+            className="w-full rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white focus:border-violet-400 focus:outline-none"
+          >
+            {regions.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <button
+          type="submit"
+          disabled={saving}
+          className="w-full rounded-xl bg-gradient-to-r from-violet-600 via-fuchsia-600 to-cyan-500 py-3 text-sm font-bold text-white shadow-lg transition hover:brightness-110 disabled:opacity-50"
+        >
+          {saving ? 'Verifying & Saving...' : 'Save Name & Start Chatting →'}
+        </button>
+      </form>
+    </ModalShell>
+  );
+}
+
 export function ProfileModal({ user, avatars = [], regions = [], onClose, onSave }) {
   const [nickname, setNickname] = useState(user?.nickname || '');
   const [avatar, setAvatar] = useState(user?.avatar || '⚡');
   const [gender, setGender] = useState(user?.gender || 'unspecified');
   const [region, setRegion] = useState(user?.region || 'Global');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    onSave({ nickname, avatar, gender, region });
+    const check = validateDisplayName(nickname);
+    if (!check.ok) {
+      setError(check.error);
+      return;
+    }
+    setError('');
+    setSaving(true);
+    try {
+      await onSave({ nickname: check.cleanName, avatar, gender, region });
+    } catch (err) {
+      setError(err.message || 'Could not update profile');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
-    <ModalShell title="Your Vibe Identity" onClose={onClose}>
+    <ModalShell title="Your Profile & Identity" onClose={onClose}>
       <form onSubmit={handleSubmit} className="space-y-4">
         <div>
           <label className="mb-1.5 block text-xs font-semibold text-slate-300">Pick Avatar</label>
@@ -183,50 +332,66 @@ export function ProfileModal({ user, avatars = [], regions = [], onClose, onSave
         </div>
 
         <div>
-          <label className="mb-1 block text-xs font-semibold text-slate-300">Display Nickname</label>
+          <label className="mb-1 block text-xs font-semibold text-slate-300">
+            Display Name (Editable anytime)
+          </label>
           <input
+            required
             value={nickname}
-            onChange={(e) => setNickname(e.target.value)}
+            onChange={(e) => {
+              setNickname(e.target.value);
+              if (error) setError('');
+            }}
             maxLength={24}
             className="w-full rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-sm text-white focus:border-violet-400 focus:outline-none"
           />
+          {error && <p className="mt-1.5 text-xs font-semibold text-rose-400">{error}</p>}
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-300">Gender</label>
-            <select
-              value={gender}
-              onChange={(e) => setGender(e.target.value)}
-              className="w-full rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white focus:border-violet-400 focus:outline-none"
-            >
-              <option value="unspecified">Prefer not to say</option>
-              <option value="male">Male</option>
-              <option value="female">Female</option>
-              <option value="nonbinary">Non-binary</option>
-            </select>
+        <div>
+          <label className="mb-1.5 block text-xs font-semibold text-slate-300">
+            Gender (Male / Female)
+          </label>
+          <div className="grid grid-cols-2 gap-2">
+            {GENDER_OPTIONS.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => setGender(g.id)}
+                className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                  gender === g.id
+                    ? 'border-violet-400 bg-violet-500/25 text-white'
+                    : 'border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10'
+                }`}
+              >
+                {g.label}
+              </button>
+            ))}
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-300">Region</label>
-            <select
-              value={region}
-              onChange={(e) => setRegion(e.target.value)}
-              className="w-full rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white focus:border-violet-400 focus:outline-none"
-            >
-              {regions.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
-          </div>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-300">Country / Region</label>
+          <select
+            value={region}
+            onChange={(e) => setRegion(e.target.value)}
+            className="w-full rounded-xl border border-white/10 bg-black/50 px-3 py-2 text-xs text-white focus:border-violet-400 focus:outline-none"
+          >
+            {regions.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </select>
         </div>
 
         <button
           type="submit"
-          className="w-full rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 py-2.5 text-sm font-bold text-white"
+          disabled={saving}
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 py-2.5 text-sm font-bold text-white disabled:opacity-50"
         >
-          Save Profile
+          <ShieldCheck className="h-4 w-4" />
+          <span>{saving ? 'Saving...' : 'Save Profile Changes'}</span>
         </button>
       </form>
     </ModalShell>
@@ -489,6 +654,99 @@ export function ReferralModal({ user, referralStats, onClose, onApplyCode }) {
           </p>
         )}
       </div>
+    </ModalShell>
+  );
+}
+
+export function FeedbackModal({ onClose, onSubmit }) {
+  const [rating, setRating] = useState(5);
+  const [category, setCategory] = useState('feature');
+  const [message, setMessage] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!message.trim() || submitting) return;
+    setSubmitting(true);
+    try {
+      await onSubmit({ rating, category, message });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <ModalShell title="Send Feedback to VibeMatch" onClose={onClose}>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label className="mb-1.5 block text-xs font-semibold text-slate-300">
+            Rate Your Experience
+          </label>
+          <div className="flex gap-2">
+            {[1, 2, 3, 4, 5].map((star) => (
+              <button
+                key={star}
+                type="button"
+                onClick={() => setRating(star)}
+                className={`flex h-10 w-10 items-center justify-center rounded-xl border transition ${
+                  star <= rating
+                    ? 'border-amber-400/50 bg-amber-500/20 text-amber-300'
+                    : 'border-white/10 bg-white/5 text-slate-500 hover:text-slate-300'
+                }`}
+              >
+                <Star className={`h-4 w-4 ${star <= rating ? 'fill-amber-300' : ''}`} />
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1.5 block text-xs font-semibold text-slate-300">Category</label>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {[
+              { id: 'feature', label: 'Feature Idea' },
+              { id: 'ui', label: 'UI / Look' },
+              { id: 'bug', label: 'Bug Report' },
+              { id: 'general', label: 'General' },
+            ].map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setCategory(cat.id)}
+                className={`rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${
+                  category === cat.id
+                    ? 'border-cyan-400/50 bg-cyan-500/20 text-cyan-200'
+                    : 'border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/10'
+                }`}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-300">Your Feedback</label>
+          <textarea
+            required
+            rows={4}
+            maxLength={800}
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+            placeholder="Tell us what you love, what feature we should add next, or any issue you noticed..."
+            className="w-full rounded-xl border border-white/10 bg-black/50 px-3 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none sm:text-sm"
+          />
+        </div>
+
+        <button
+          type="submit"
+          disabled={submitting || !message.trim()}
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-500 py-3 text-sm font-bold text-white transition hover:brightness-110 disabled:opacity-50"
+        >
+          <MessageSquarePlus className="h-4 w-4" />
+          <span>{submitting ? 'Sending...' : 'Submit Feedback'}</span>
+        </button>
+      </form>
     </ModalShell>
   );
 }

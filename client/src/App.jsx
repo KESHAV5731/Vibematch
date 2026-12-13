@@ -2,11 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import AgeGateModal from './components/AgeGateModal';
 import ChatStage from './components/ChatStage';
+import Footer from './components/Footer';
 import FriendsView from './components/FriendsView';
 import GroupsView from './components/GroupsView';
 import MatchLobby from './components/MatchLobby';
 import {
   CreateGroupModal,
+  FeedbackModal,
+  NameSetupModal,
   ProModal,
   ProfileModal,
   ReferralModal,
@@ -60,10 +63,14 @@ export default function App() {
   const [ageVerified, setAgeVerified] = useState(
     () => localStorage.getItem('vibematch_age_verified_v1') === 'true'
   );
+  const [nameVerified, setNameVerified] = useState(
+    () => localStorage.getItem('vibematch_name_set_v1') === 'true'
+  );
   const [showPolicy, setShowPolicy] = useState(false);
-  const [modal, setModal] = useState(null); // wallet | pro | profile | createGroup | report | referral
+  const [modal, setModal] = useState(null); // wallet | pro | profile | createGroup | report | referral | feedback | nameSetup
   const [transactions, setTransactions] = useState([]);
   const [referralStats, setReferralStats] = useState(null);
+  const pendingActionRef = useRef(null);
 
   const toastTimerRef = useRef(null);
   const showToast = useCallback((text, tone = 'info') => {
@@ -260,7 +267,7 @@ export default function App() {
   }, [refreshFriends, refreshRooms, showToast]);
 
   // Actions
-  const handleStartMatch = () => {
+  const startMatchNow = () => {
     if (!socket) return;
     setIsSearching(true);
     socket.emit(
@@ -273,6 +280,15 @@ export default function App() {
         }
       }
     );
+  };
+
+  const handleStartMatch = () => {
+    if (!nameVerified && (!user?.nickname || /^Vibe_\d+$/.test(user.nickname))) {
+      pendingActionRef.current = { type: 'match' };
+      setModal('nameSetup');
+      return;
+    }
+    startMatchNow();
   };
 
   const handleCancelMatch = () => {
@@ -325,12 +341,34 @@ export default function App() {
     socket?.emit('vibesync:respond', { accept });
   };
 
-  const handleReportSubmit = (reason) => {
+  const handleEndChat = () => {
     webrtc.stopAllMedia();
-    socket?.emit('match:report', { reason }, () => {
+    socket?.emit('match:skip', { avoidRecent: true });
+    setMatch(null);
+    setVibeSyncState('idle');
+    setIsSearching(false);
+  };
+
+  const handleBlockUser = () => {
+    const partnerId = match?.partner?.id;
+    webrtc.stopAllMedia();
+    socket?.emit('match:block', { blockedUserId: partnerId }, () => {
+      setMatch(null);
+      setVibeSyncState('idle');
+      setIsSearching(false);
+      showToast('Stranger blocked permanently. You will not match again.', 'info');
+    });
+  };
+
+  const handleReportSubmit = (reason) => {
+    const partnerId = match?.partner?.id;
+    webrtc.stopAllMedia();
+    socket?.emit('match:report', { reason, reportedUserId: partnerId }, () => {
       setModal(null);
       setMatch(null);
-      showToast('Report submitted. Stranger disconnected.', 'info');
+      setVibeSyncState('idle');
+      setIsSearching(false);
+      showToast('Report submitted & stranger blocked.', 'info');
     });
   };
 
@@ -438,12 +476,22 @@ export default function App() {
       body: JSON.stringify(profile),
     });
     setUser(res.user);
+    localStorage.setItem('vibematch_name_set_v1', 'true');
+    setNameVerified(true);
     setModal(null);
-    showToast('Profile updated!', 'success');
+    showToast('Profile saved!', 'success');
+
+    const pending = pendingActionRef.current;
+    pendingActionRef.current = null;
+    if (pending?.type === 'match') {
+      startMatchNow();
+    } else if (pending?.type === 'room') {
+      joinRoomNow(pending.room, pending.passcode);
+    }
   };
 
   // Groups Actions
-  const handleJoinRoom = (room, passcode) => {
+  const joinRoomNow = (room, passcode) => {
     socket?.emit('room:join', { roomId: room.id, passcode }, (res) => {
       if (!res?.ok) {
         showToast(
@@ -467,6 +515,15 @@ export default function App() {
       setRoomMediaState(res.mediaState || null);
       refreshRooms(user?.id);
     });
+  };
+
+  const handleJoinRoom = (room, passcode) => {
+    if (!nameVerified && (!user?.nickname || /^Vibe_\d+$/.test(user.nickname))) {
+      pendingActionRef.current = { type: 'room', room, passcode };
+      setModal('nameSetup');
+      return;
+    }
+    joinRoomNow(room, passcode);
   };
 
   const handleLeaveRoom = () => {
@@ -507,6 +564,19 @@ export default function App() {
 
   const handleSendDirectMessage = (toId, text) => {
     socket?.emit('dm:send', { toId, text });
+  };
+
+  const handleSubmitFeedback = async ({ rating, category, message }) => {
+    try {
+      await apiFetch('/api/feedback', {
+        method: 'POST',
+        body: JSON.stringify({ userId: user?.id || null, rating, category, message }),
+      });
+      setModal(null);
+      showToast('Thank you! Your feedback has been saved.', 'success');
+    } catch (err) {
+      showToast(err.message || 'Could not submit feedback', 'error');
+    }
   };
 
   return (
@@ -577,6 +647,8 @@ export default function App() {
               onCloseVibeSync={() => socket?.emit('vibesync:close')}
               onSkip={handleSkip}
               onNextSearch={handleNextSearch}
+              onEndChat={handleEndChat}
+              onBlock={handleBlockUser}
               onReport={() => setModal('report')}
               onOpenPro={() => setModal('pro')}
               onWatchRewardAd={handleWatchRewardAd}
@@ -674,6 +746,19 @@ export default function App() {
         />
       )}
 
+      {modal === 'nameSetup' && (
+        <NameSetupModal
+          user={user}
+          avatars={catalog.avatars || []}
+          regions={catalog.regions || []}
+          onClose={() => {
+            pendingActionRef.current = null;
+            setModal(null);
+          }}
+          onSave={handleSaveProfile}
+        />
+      )}
+
       {modal === 'createGroup' && (
         <CreateGroupModal
           categories={catalog.roomCategories || []}
@@ -696,6 +781,23 @@ export default function App() {
           referralStats={referralStats}
           onClose={() => setModal(null)}
           onApplyCode={handleApplyReferralCode}
+        />
+      )}
+
+      {modal === 'feedback' && (
+        <FeedbackModal onClose={() => setModal(null)} onSubmit={handleSubmitFeedback} />
+      )}
+
+      {!(activeTab === 'match' && match) && (
+        <Footer
+          onNavigate={(tab) => {
+            setActiveTab(tab);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onOpenPolicy={() => setShowPolicy(true)}
+          onOpenFeedback={() => setModal('feedback')}
+          onOpenReferral={openReferral}
+          onOpenPro={() => setModal('pro')}
         />
       )}
 

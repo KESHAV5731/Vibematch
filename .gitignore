@@ -9,3 +9,4 @@ server/*.db-shm
 .env.local
 *.log
 .neon
+Vibematch/

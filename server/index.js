@@ -208,6 +208,15 @@ export async function createApp({ dbPath, databaseUrl } = {}) {
     res.json({ messages });
   });
 
+  app.post('/api/feedback', async (req, res) => {
+    try {
+      const feedback = await store.submitFeedback(req.body || {});
+      res.status(201).json({ ok: true, feedback });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
   const distDir = path.resolve(__dirname, '../client/dist');
   if (fs.existsSync(distDir)) {
     app.use(express.static(distDir));

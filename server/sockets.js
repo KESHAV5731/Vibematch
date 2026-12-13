@@ -145,7 +145,9 @@ export function registerSocketHandlers(io, store, matchmaker) {
 
       emitToUser(freshUser.id, 'user:updated', freshUser);
 
-      const avoidSet = recentSkips.get(freshUser.id) || new Set();
+      const avoidSet = new Set(recentSkips.get(freshUser.id) || []);
+      const persistentBlocks = await store.getBlockedIds(freshUser.id);
+      for (const bId of persistentBlocks) avoidSet.add(bId);
       const result = matchmaker.enqueue({
         socketId: socket.id,
         userId: freshUser.id,
@@ -399,19 +401,42 @@ export function registerSocketHandlers(io, store, matchmaker) {
       io.to(pair.partnerSocketId).emit('webrtc:signal', { type, data });
     });
 
-    socket.on('match:report', async ({ reason } = {}, ack) => {
+    socket.on('match:block', async ({ blockedUserId } = {}, ack) => {
       const userId = socketUsers.get(socket.id);
       const pair = matchmaker.leavePair(socket.id);
-      if (!userId || !pair) {
+      const targetId = pair?.partner?.userId || blockedUserId;
+      if (!userId || !targetId) {
         ack?.({ ok: false });
         return;
       }
 
-      await store.fileReport(userId, pair.partner.userId, reason || 'inappropriate_behavior');
-      socket.leave(pair.roomId);
-      const partnerSocket = io.sockets.sockets.get(pair.partnerSocketId);
-      partnerSocket?.leave(pair.roomId);
-      io.to(pair.partnerSocketId).emit('match:ended', { reason: 'reported' });
+      await store.blockUser(userId, targetId);
+      if (pair) {
+        socket.leave(pair.roomId);
+        const partnerSocket = io.sockets.sockets.get(pair.partnerSocketId);
+        partnerSocket?.leave(pair.roomId);
+        io.to(pair.partnerSocketId).emit('match:ended', { reason: 'partner_disconnected' });
+      }
+      ack?.({ ok: true });
+      broadcastPresence();
+    });
+
+    socket.on('match:report', async ({ reason, reportedUserId } = {}, ack) => {
+      const userId = socketUsers.get(socket.id);
+      const pair = matchmaker.leavePair(socket.id);
+      const targetId = pair?.partner?.userId || reportedUserId;
+      if (!userId || !targetId) {
+        ack?.({ ok: false });
+        return;
+      }
+
+      await store.fileReport(userId, targetId, reason || 'inappropriate_behavior');
+      if (pair) {
+        socket.leave(pair.roomId);
+        const partnerSocket = io.sockets.sockets.get(pair.partnerSocketId);
+        partnerSocket?.leave(pair.roomId);
+        io.to(pair.partnerSocketId).emit('match:ended', { reason: 'reported' });
+      }
 
       ack?.({ ok: true });
       broadcastPresence();

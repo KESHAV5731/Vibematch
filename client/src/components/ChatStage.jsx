@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Ban,
   Crown,
   Dices,
   Eye,
@@ -8,6 +9,7 @@ import {
   Gift,
   HeartHandshake,
   Languages,
+  LogOut,
   Mic,
   MicOff,
   Music2,
@@ -58,6 +60,8 @@ export default function ChatStage({
   onCloseVibeSync,
   onSkip,
   onNextSearch,
+  onEndChat,
+  onBlock,
   onReport,
   onOpenPro,
   onWatchRewardAd,
@@ -274,16 +278,35 @@ export default function ChatStage({
                   </div>
                 )}
               </div>
-
-              <button
-                onClick={onReport}
-                title="Report & Block Stranger"
-                className="rounded-xl border border-white/10 bg-white/5 p-2 text-slate-400 transition hover:border-rose-400/40 hover:bg-rose-500/15 hover:text-rose-300"
-              >
-                <Flag className="h-4 w-4" />
-              </button>
             </>
           )}
+
+          <button
+            onClick={onBlock}
+            title="Block this stranger permanently"
+            className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-2.5 py-2 text-xs font-bold text-slate-300 transition hover:border-amber-400/40 hover:bg-amber-500/15 hover:text-amber-200"
+          >
+            <Ban className="h-3.5 w-3.5" />
+            <span>Block</span>
+          </button>
+
+          <button
+            onClick={onReport}
+            title="Report & Block Stranger"
+            className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-2.5 py-2 text-xs font-bold text-slate-300 transition hover:border-rose-400/40 hover:bg-rose-500/15 hover:text-rose-200"
+          >
+            <Flag className="h-3.5 w-3.5" />
+            <span>Report</span>
+          </button>
+
+          <button
+            onClick={onEndChat}
+            title="End chat and return to lobby"
+            className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold text-slate-200 transition hover:bg-white/15"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span>End Chat</span>
+          </button>
 
           <button
             onClick={isEnded ? onNextSearch : onSkip}
@@ -626,61 +649,96 @@ export default function ChatStage({
             </div>
           )}
 
-          {/* Chat Composer with Outgoing Draft Translator */}
-          <form
-            onSubmit={handleSubmit}
-            className="flex flex-wrap items-center gap-2 border-t border-white/10 bg-black/30 p-3"
-          >
-            <input
-              disabled={isEnded}
-              value={text}
-              onChange={(e) => handleInputChange(e.target.value)}
-              placeholder={
-                isEnded ? 'Chat ended — tap Find Next above' : 'Type in any language...'
-              }
-              className="min-w-[140px] flex-1 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-violet-400 focus:outline-none disabled:opacity-50 sm:text-sm"
-            />
-
-            <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-2 py-1">
-              <select
-                disabled={isEnded}
-                value={draftTargetLang}
-                onChange={(e) => setDraftTargetLang(e.target.value)}
-                title="Translate my message into"
-                className="bg-transparent text-[11px] text-slate-300 focus:outline-none"
-              >
-                {(languages.length
-                  ? languages
-                  : [
-                      { code: 'en', label: 'EN' },
-                      { code: 'hi', label: 'HI' },
-                      { code: 'es', label: 'ES' },
-                    ]
-                ).map((l) => (
-                  <option key={l.code} value={l.code} className="bg-slate-900">
-                    {l.code.toUpperCase()}
-                  </option>
-                ))}
-              </select>
+          {/* Chat Composer or Ended Quick Controls */}
+          {isEnded ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-black/40 p-3">
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={onEndChat}
+                  className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-2.5 text-xs font-bold text-slate-200 hover:bg-white/15"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span>End Chat (Lobby)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onBlock}
+                  className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2.5 text-xs font-bold text-amber-200 hover:bg-amber-500/15"
+                >
+                  <Ban className="h-3.5 w-3.5" />
+                  <span>Block</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onReport}
+                  className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2.5 text-xs font-bold text-rose-200 hover:bg-rose-500/15"
+                >
+                  <Flag className="h-3.5 w-3.5" />
+                  <span>Report</span>
+                </button>
+              </div>
               <button
                 type="button"
-                disabled={isEnded || !text.trim() || translatingDraft}
-                onClick={handleTranslateDraft}
-                title="Translate your typed text before sending"
-                className="rounded-lg bg-cyan-500/20 px-2 py-1 text-[11px] font-bold text-cyan-200 transition hover:bg-cyan-500/30 disabled:opacity-40"
+                onClick={onNextSearch}
+                className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:brightness-110"
               >
-                <Languages className="inline h-3.5 w-3.5" />
+                <SkipForward className="h-4 w-4" />
+                <span>Find Next Stranger</span>
               </button>
             </div>
-
-            <button
-              type="submit"
-              disabled={isEnded || !text.trim()}
-              className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white transition hover:brightness-110 disabled:opacity-40"
+          ) : (
+            <form
+              onSubmit={handleSubmit}
+              className="flex flex-wrap items-center gap-2 border-t border-white/10 bg-black/30 p-3"
             >
-              <Send className="h-4 w-4" />
-            </button>
-          </form>
+              <input
+                value={text}
+                onChange={(e) => handleInputChange(e.target.value)}
+                placeholder="Type in any language..."
+                className="min-w-[140px] flex-1 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-violet-400 focus:outline-none sm:text-sm"
+              />
+
+              <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-2 py-1">
+                <select
+                  value={draftTargetLang}
+                  onChange={(e) => setDraftTargetLang(e.target.value)}
+                  title="Translate my message into"
+                  className="bg-transparent text-[11px] text-slate-300 focus:outline-none"
+                >
+                  {(languages.length
+                    ? languages
+                    : [
+                        { code: 'en', label: 'EN' },
+                        { code: 'hi', label: 'HI' },
+                        { code: 'es', label: 'ES' },
+                      ]
+                  ).map((l) => (
+                    <option key={l.code} value={l.code} className="bg-slate-900">
+                      {l.code.toUpperCase()}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={!text.trim() || translatingDraft}
+                  onClick={handleTranslateDraft}
+                  title="Translate your typed text before sending"
+                  className="rounded-lg bg-cyan-500/20 px-2 py-1 text-[11px] font-bold text-cyan-200 transition hover:bg-cyan-500/30 disabled:opacity-40"
+                >
+                  <Languages className="inline h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <button
+                type="submit"
+                disabled={!text.trim()}
+                className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white transition hover:brightness-110 disabled:opacity-40"
+              >
+                <Send className="h-4 w-4" />
+              </button>
+            </form>
+          )}
         </div>
       </div>
     </div>

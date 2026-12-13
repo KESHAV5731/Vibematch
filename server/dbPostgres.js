@@ -1,6 +1,7 @@
 import pg from 'pg';
 import { randomUUID } from 'node:crypto';
 import { DEFAULT_AVATARS, ECONOMY_COSTS, GIFTS, PRO_PLAN } from './catalog.js';
+import { validateDisplayName } from './moderation.js';
 
 const { Pool } = pg;
 
@@ -92,6 +93,22 @@ export class PostgresStore {
         referred_id TEXT NOT NULL UNIQUE,
         reward_coins INTEGER NOT NULL,
         created_at BIGINT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS feedbacks (
+        id TEXT PRIMARY KEY,
+        user_id TEXT,
+        rating INTEGER NOT NULL DEFAULT 5,
+        category TEXT NOT NULL DEFAULT 'general',
+        message TEXT NOT NULL,
+        created_at BIGINT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS blocks (
+        blocker_id TEXT NOT NULL,
+        blocked_id TEXT NOT NULL,
+        created_at BIGINT NOT NULL,
+        PRIMARY KEY (blocker_id, blocked_id)
       );
     `);
 
@@ -249,7 +266,12 @@ export class PostgresStore {
 
   async updateProfile(userId, { nickname, avatar, gender, region }) {
     const user = await this.ensureUser(userId);
-    const nextNickname = nickname ? String(nickname).trim().slice(0, 24) : user.nickname;
+    let nextNickname = user.nickname;
+    if (nickname !== undefined) {
+      const check = validateDisplayName(nickname);
+      if (!check.ok) throw new Error(check.error);
+      nextNickname = check.cleanName;
+    }
     const nextAvatar = avatar ? String(avatar).slice(0, 8) : user.avatar;
     const nextGender = ['male', 'female', 'nonbinary', 'unspecified'].includes(gender)
       ? gender
@@ -258,7 +280,7 @@ export class PostgresStore {
 
     await this.pool.query(
       'UPDATE users SET nickname = $1, avatar = $2, gender = $3, region = $4 WHERE id = $5',
-      [nextNickname || user.nickname, nextAvatar, nextGender, nextRegion, userId]
+      [nextNickname, nextAvatar, nextGender, nextRegion, userId]
     );
 
     return this.getUser(userId);
@@ -632,6 +654,7 @@ export class PostgresStore {
       'INSERT INTO reports (id, reporter_id, reported_id, reason, created_at) VALUES ($1, $2, $3, $4, $5)',
       [id, reporterId, reportedId, String(reason).slice(0, 120), now]
     );
+    await this.blockUser(reporterId, reportedId);
     await this.pool.query('UPDATE users SET report_count = report_count + 1 WHERE id = $1', [
       reportedId,
     ]);
@@ -642,6 +665,23 @@ export class PostgresStore {
       await this.pool.query('UPDATE users SET is_banned = 1 WHERE id = $1', [reportedId]);
     }
     return { reportId: id, totalReports: rows[0]?.report_count ?? 1 };
+  }
+
+  async blockUser(blockerId, blockedId) {
+    if (!blockerId || !blockedId || blockerId === blockedId) return;
+    await this.pool.query(
+      'INSERT INTO blocks (blocker_id, blocked_id, created_at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+      [blockerId, blockedId, Date.now()]
+    );
+  }
+
+  async getBlockedIds(userId) {
+    if (!userId) return [];
+    const { rows } = await this.pool.query(
+      'SELECT blocked_id FROM blocks WHERE blocker_id = $1',
+      [userId]
+    );
+    return rows.map((r) => r.blocked_id);
   }
 
   async applyReferral(userId, rawCode) {
@@ -724,6 +764,22 @@ export class PostgresStore {
       rewardPerInvite: ECONOMY_COSTS.REFERRAL_REWARD_REFERRER,
       friendWelcomeBonus: ECONOMY_COSTS.REFERRAL_REWARD_NEW_USER,
     };
+  }
+
+  async submitFeedback({ userId = null, rating = 5, category = 'general', message }) {
+    const cleanMsg = String(message || '').trim().slice(0, 800);
+    if (!cleanMsg) throw new Error('Feedback message is required');
+    const cleanRating = Math.max(1, Math.min(5, Math.trunc(Number(rating) || 5)));
+    const cleanCat = ['general', 'feature', 'ui', 'bug'].includes(category) ? category : 'general';
+    const id = randomUUID();
+    const now = Date.now();
+
+    await this.pool.query(
+      'INSERT INTO feedbacks (id, user_id, rating, category, message, created_at) VALUES ($1, $2, $3, $4, $5, $6)',
+      [id, userId || null, cleanRating, cleanCat, cleanMsg, now]
+    );
+
+    return { id, userId, rating: cleanRating, category: cleanCat, message: cleanMsg, createdAt: now };
   }
 
   #generateReferralCode() {

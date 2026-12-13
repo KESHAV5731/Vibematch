@@ -5,6 +5,7 @@ import { createDatabase } from '../db.js';
 import { Matchmaker } from '../matchmaker.js';
 import { createApp } from '../index.js';
 import { translateMessage } from '../translate.js';
+import { validateDisplayName } from '../moderation.js';
 
 const require = createRequire(import.meta.url);
 const { io: Client } = require('../../client/node_modules/socket.io-client');
@@ -158,6 +159,17 @@ test('End-to-end Socket.IO matching, Vibe Sync, gifts, and mutual Keep', async (
     await emitAck(c2, 'match:keep', {});
     const kept = await keptPromise;
     assert.equal(kept.mutual, true);
+
+    // Block permanently prevents re-matching
+    const endPromise = waitFor(c2, 'match:ended');
+    const blockAck = await emitAck(c1, 'match:block', {});
+    assert.equal(blockAck.ok, true);
+    await endPromise;
+
+    const q1 = await emitAck(c1, 'queue:join', { mode: 'text' });
+    const q2 = await emitAck(c2, 'queue:join', { mode: 'text' });
+    assert.equal(q1.matched, false);
+    assert.equal(q2.matched, false);
   } finally {
     c1.disconnect();
     c2.disconnect();
@@ -234,6 +246,54 @@ test('Country filter is free while Gender filter charges coins, and translator w
     assert.ok(es.translatedText.toLowerCase().includes('hola'));
     const hi = await translateMessage('how are you', 'hi');
     assert.ok(hi.translatedText.length > 0);
+
+    // Feedback API saves user feedback and validates empty text
+    const badFb = await fetch(`${baseUrl}/api/feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rating: 5, message: '' }),
+    });
+    assert.equal(badFb.status, 400);
+
+    const fbRes = await fetch(`${baseUrl}/api/feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        userId: auth1.user.id,
+        rating: 5,
+        category: 'ui',
+        message: 'Looks super clean!',
+      }),
+    });
+    assert.equal(fbRes.status, 201);
+    const fbData = await fbRes.json();
+    assert.equal(fbData.ok, true);
+    assert.equal(fbData.feedback.rating, 5);
+
+    // Genuine name validation & Profile update with Gender
+    assert.equal(validateDisplayName('Aarav Sharma').ok, true);
+    assert.equal(validateDisplayName('Priya').ok, true);
+    assert.equal(validateDisplayName('f.u.c.k').ok, false);
+    assert.equal(validateDisplayName('chutiya123').ok, false);
+    assert.equal(validateDisplayName('https://scam.com').ok, false);
+    assert.equal(validateDisplayName('12345').ok, false);
+
+    const badProfile = await fetch(`${baseUrl}/api/users/${auth1.user.id}/profile`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nickname: 'bhenchod99', gender: 'male' }),
+    });
+    assert.equal(badProfile.status, 400);
+
+    const goodProfile = await fetch(`${baseUrl}/api/users/${auth1.user.id}/profile`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nickname: 'Aarav', gender: 'male' }),
+    });
+    assert.equal(goodProfile.status, 200);
+    const gpData = await goodProfile.json();
+    assert.equal(gpData.user.nickname, 'Aarav');
+    assert.equal(gpData.user.gender, 'male');
   } finally {
     c1.disconnect();
     store.close();

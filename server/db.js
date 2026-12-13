@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_AVATARS, ECONOMY_COSTS, GIFTS, PRO_PLAN } from './catalog.js';
 import { PostgresStore } from './dbPostgres.js';
+import { validateDisplayName } from './moderation.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -54,6 +55,22 @@ export function createDatabase(dbPath = path.join(__dirname, 'vibematch.db')) {
       referred_id TEXT NOT NULL UNIQUE,
       reward_coins INTEGER NOT NULL,
       created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS feedbacks (
+      id TEXT PRIMARY KEY,
+      user_id TEXT,
+      rating INTEGER NOT NULL DEFAULT 5,
+      category TEXT NOT NULL DEFAULT 'general',
+      message TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS blocks (
+      blocker_id TEXT NOT NULL,
+      blocked_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (blocker_id, blocked_id)
     );
 
     CREATE TABLE IF NOT EXISTS transactions (
@@ -282,7 +299,12 @@ export class VibeStore {
 
   updateProfile(userId, { nickname, avatar, gender, region }) {
     const user = this.ensureUser(userId);
-    const nextNickname = nickname ? String(nickname).trim().slice(0, 24) : user.nickname;
+    let nextNickname = user.nickname;
+    if (nickname !== undefined) {
+      const check = validateDisplayName(nickname);
+      if (!check.ok) throw new Error(check.error);
+      nextNickname = check.cleanName;
+    }
     const nextAvatar = avatar ? String(avatar).slice(0, 8) : user.avatar;
     const nextGender = ['male', 'female', 'nonbinary', 'unspecified'].includes(gender)
       ? gender
@@ -291,7 +313,7 @@ export class VibeStore {
 
     this.db
       .prepare('UPDATE users SET nickname = ?, avatar = ?, gender = ?, region = ? WHERE id = ?')
-      .run(nextNickname || user.nickname, nextAvatar, nextGender, nextRegion, userId);
+      .run(nextNickname, nextAvatar, nextGender, nextRegion, userId);
 
     return this.getUser(userId);
   }
@@ -619,12 +641,29 @@ export class VibeStore {
       .prepare('INSERT INTO reports (id, reporter_id, reported_id, reason, created_at) VALUES (?, ?, ?, ?, ?)')
       .run(id, reporterId, reportedId, String(reason).slice(0, 120), now);
 
+    this.blockUser(reporterId, reportedId);
+
     this.db.prepare('UPDATE users SET report_count = report_count + 1 WHERE id = ?').run(reportedId);
     const target = this.db.prepare('SELECT report_count FROM users WHERE id = ?').get(reportedId);
     if (target && target.report_count >= 5) {
       this.db.prepare('UPDATE users SET is_banned = 1 WHERE id = ?').run(reportedId);
     }
     return { reportId: id, totalReports: target?.report_count ?? 1 };
+  }
+
+  blockUser(blockerId, blockedId) {
+    if (!blockerId || !blockedId || blockerId === blockedId) return;
+    this.db
+      .prepare('INSERT OR IGNORE INTO blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)')
+      .run(blockerId, blockedId, Date.now());
+  }
+
+  getBlockedIds(userId) {
+    if (!userId) return [];
+    return this.db
+      .prepare('SELECT blocked_id FROM blocks WHERE blocker_id = ?')
+      .all(userId)
+      .map((r) => r.blocked_id);
   }
 
   applyReferral(userId, rawCode) {
@@ -696,6 +735,23 @@ export class VibeStore {
       rewardPerInvite: ECONOMY_COSTS.REFERRAL_REWARD_REFERRER,
       friendWelcomeBonus: ECONOMY_COSTS.REFERRAL_REWARD_NEW_USER,
     };
+  }
+
+  submitFeedback({ userId = null, rating = 5, category = 'general', message }) {
+    const cleanMsg = String(message || '').trim().slice(0, 800);
+    if (!cleanMsg) throw new Error('Feedback message is required');
+    const cleanRating = Math.max(1, Math.min(5, Math.trunc(Number(rating) || 5)));
+    const cleanCat = ['general', 'feature', 'ui', 'bug'].includes(category) ? category : 'general';
+    const id = randomUUID();
+    const now = Date.now();
+
+    this.db
+      .prepare(
+        'INSERT INTO feedbacks (id, user_id, rating, category, message, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+      )
+      .run(id, userId || null, cleanRating, cleanCat, cleanMsg, now);
+
+    return { id, userId, rating: cleanRating, category: cleanCat, message: cleanMsg, createdAt: now };
   }
 
   #generateReferralCode() {
