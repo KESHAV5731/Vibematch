@@ -2,8 +2,8 @@ name: Keep VibeMatch Awake
 
 on:
   schedule:
-    # Runs every 10 minutes on GitHub's servers (free)
-    - cron: '*/10 * * * *'
+    # Runs every 8 minutes on GitHub's free cloud runners
+    - cron: '*/8 * * * *'
   workflow_dispatch:
 
 jobs:
@@ -14,8 +14,5 @@ jobs:
         env:
           RENDER_APP_URL: ${{ vars.RENDER_APP_URL }}
         run: |
-          if [ -z "$RENDER_APP_URL" ]; then
-            echo "Set GitHub repository variable RENDER_APP_URL (e.g. https://vibematch.onrender.com) to enable external keep-awake pings."
-            exit 0
-          fi
-          curl -fsS --max-time 25 "${RENDER_APP_URL%/}/api/health" || echo "Wake-up ping sent"
+          TARGET_URL="${RENDER_APP_URL:-https://vibematch-ef1m.onrender.com}"
+          curl -fsS --max-time 30 "${TARGET_URL%/}/api/health" || echo "Wake-up ping sent to ${TARGET_URL}"

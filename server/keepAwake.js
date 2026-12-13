@@ -1,4 +1,4 @@
-const DEFAULT_INTERVAL_MS = 10 * 60 * 1000; // 10 minutes
+const DEFAULT_INTERVAL_MS = 8 * 60 * 1000; // 8 minutes
 
 export function startKeepAwake({
   url = process.env.KEEP_AWAKE_URL || process.env.RENDER_EXTERNAL_URL || '',
