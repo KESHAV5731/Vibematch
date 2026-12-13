@@ -12,6 +12,7 @@ import {
   Users,
 } from 'lucide-react';
 import VibeSyncPanel from './VibeSyncPanel';
+import { Banner320x50 } from './AdBanner';
 
 export default function GroupsView({
   user,
@@ -298,6 +299,15 @@ export default function GroupsView({
           );
         })}
       </div>
+
+      {!user?.isPro && (
+        <div className="mt-6 flex flex-col items-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.02] p-3">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            Sponsored
+          </span>
+          <Banner320x50 />
+        </div>
+      )}
 
       {/* Passcode Prompt Modal */}
       {passcodePromptRoom && (

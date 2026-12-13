@@ -20,6 +20,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import AdBanner from './AdBanner';
 
 const TRENDING_TAGS = [
   'Study',
@@ -469,13 +470,13 @@ export default function MatchLobby({
             </div>
           </div>
 
-          {/* Monetization / Rewarded Ad Slot (Hidden for Pro) */}
+          {/* Monetization / Adsterra Native Banner + Rewarded Slot (Hidden for Pro) */}
           {!user?.isPro && (
-            <div className="rounded-2xl border border-white/10 bg-gradient-to-r from-slate-900/90 to-violet-950/50 p-4">
+            <div className="space-y-3 rounded-2xl border border-white/10 bg-gradient-to-r from-slate-900/90 to-violet-950/50 p-4">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Sponsored Reward Slot
+                    Sponsored
                   </span>
                   <p className="mt-0.5 text-xs font-semibold text-white">
                     Need free coins for gifts or VIP filters?
@@ -498,6 +499,7 @@ export default function MatchLobby({
                   </button>
                 </div>
               </div>
+              <AdBanner />
             </div>
           )}
 

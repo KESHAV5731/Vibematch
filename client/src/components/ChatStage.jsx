@@ -21,6 +21,7 @@ import {
   Zap,
 } from 'lucide-react';
 import VibeSyncPanel from './VibeSyncPanel';
+import { Banner320x50 } from './AdBanner';
 
 export default function ChatStage({
   user,
@@ -625,7 +626,7 @@ export default function ChatStage({
 
           {/* Between-Skips Ad Banner for Free Users */}
           {isEnded && !user?.isPro && (
-            <div className="border-t border-white/10 bg-gradient-to-r from-slate-900 to-violet-950/60 px-4 py-2.5">
+            <div className="space-y-2 border-t border-white/10 bg-gradient-to-r from-slate-900 to-violet-950/60 px-4 py-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-slate-300">
                   <Zap className="mr-1 inline h-3.5 w-3.5 text-amber-400" />
@@ -646,6 +647,7 @@ export default function ChatStage({
                   </button>
                 </div>
               </div>
+              <Banner320x50 />
             </div>
           )}
 
