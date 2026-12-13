@@ -371,10 +371,44 @@ export class VibeStore {
   }
 
   claimAdReward(userId) {
-    const user = this.adjustCoins(userId, ECONOMY_COSTS.AD_REWARD_COINS, 'ad_reward', {
-      source: 'rewarded_ad_slot',
-    });
-    return { reward: ECONOMY_COSTS.AD_REWARD_COINS, user };
+    const user = this.ensureUser(userId);
+    const now = Date.now();
+    const cooldownMs = 5 * 60 * 1000; // 5 minutes between ad rewards
+    const dayAgo = now - 24 * 60 * 60 * 1000;
+    const maxPerDay = 4;
+
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const recent = this.db
+        .prepare(
+          "SELECT created_at FROM transactions WHERE user_id = ? AND type = 'ad_reward' AND created_at > ? ORDER BY created_at DESC"
+        )
+        .all(userId, dayAgo);
+
+      if (recent.length >= maxPerDay) {
+        this.db.exec('ROLLBACK');
+        return { claimed: false, reason: 'DAILY_LIMIT', user };
+      }
+
+      if (recent[0] && now - recent[0].created_at < cooldownMs) {
+        const remainingMs = cooldownMs - (now - recent[0].created_at);
+        this.db.exec('ROLLBACK');
+        return { claimed: false, reason: 'COOLDOWN', remainingMs, user };
+      }
+
+      this.db
+        .prepare('UPDATE users SET coins = coins + ? WHERE id = ?')
+        .run(ECONOMY_COSTS.AD_REWARD_COINS, userId);
+      this.#logTx(userId, 'ad_reward', ECONOMY_COSTS.AD_REWARD_COINS, {
+        source: 'rewarded_ad_slot',
+      });
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+
+    return { claimed: true, reward: ECONOMY_COSTS.AD_REWARD_COINS, user: this.getUser(userId) };
   }
 
   activatePro(userId) {

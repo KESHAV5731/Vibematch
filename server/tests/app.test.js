@@ -294,6 +294,29 @@ test('Country filter is free while Gender filter charges coins, and translator w
     const gpData = await goodProfile.json();
     assert.equal(gpData.user.nickname, 'Aarav');
     assert.equal(gpData.user.gender, 'male');
+
+    // Ad reward cooldown prevents unlimited coin clicking
+    const ad1 = await fetch(`${baseUrl}/api/users/${auth1.user.id}/ad-reward`, { method: 'POST' });
+    const ad1Data = await ad1.json();
+    assert.equal(ad1Data.claimed, true);
+
+    const ad2 = await fetch(`${baseUrl}/api/users/${auth1.user.id}/ad-reward`, { method: 'POST' });
+    const ad2Data = await ad2.json();
+    assert.equal(ad2Data.claimed, false);
+    assert.equal(ad2Data.reason, 'COOLDOWN');
+
+    // Unverified coin pack purchase & Pro preview blocked (402)
+    const buyRes = await fetch(`${baseUrl}/api/users/${auth1.user.id}/purchase-coins`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ packId: 'whale' }),
+    });
+    assert.equal(buyRes.status, 402);
+
+    const proRes = await fetch(`${baseUrl}/api/users/${auth1.user.id}/activate-pro`, {
+      method: 'POST',
+    });
+    assert.equal(proRes.status, 402);
   } finally {
     c1.disconnect();
     store.close();

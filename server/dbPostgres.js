@@ -347,10 +347,54 @@ export class PostgresStore {
   }
 
   async claimAdReward(userId) {
-    const user = await this.adjustCoins(userId, ECONOMY_COSTS.AD_REWARD_COINS, 'ad_reward', {
-      source: 'rewarded_ad_slot',
-    });
-    return { reward: ECONOMY_COSTS.AD_REWARD_COINS, user };
+    const user = await this.ensureUser(userId);
+    const now = Date.now();
+    const cooldownMs = 5 * 60 * 1000; // 5 minutes between ad rewards
+    const dayAgo = now - 24 * 60 * 60 * 1000;
+    const maxPerDay = 4;
+
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT coins FROM users WHERE id = $1 FOR UPDATE', [userId]);
+
+      const { rows } = await client.query(
+        "SELECT created_at FROM transactions WHERE user_id = $1 AND type = 'ad_reward' AND created_at > $2 ORDER BY created_at DESC",
+        [userId, dayAgo]
+      );
+
+      if (rows.length >= maxPerDay) {
+        await client.query('ROLLBACK');
+        return { claimed: false, reason: 'DAILY_LIMIT', user };
+      }
+
+      const lastTime = rows[0] ? Number(rows[0].created_at) : 0;
+      if (lastTime && now - lastTime < cooldownMs) {
+        const remainingMs = cooldownMs - (now - lastTime);
+        await client.query('ROLLBACK');
+        return { claimed: false, reason: 'COOLDOWN', remainingMs, user };
+      }
+
+      await client.query('UPDATE users SET coins = coins + $1 WHERE id = $2', [
+        ECONOMY_COSTS.AD_REWARD_COINS,
+        userId,
+      ]);
+      await this.#logTx(client, userId, 'ad_reward', ECONOMY_COSTS.AD_REWARD_COINS, {
+        source: 'rewarded_ad_slot',
+      });
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+
+    return {
+      claimed: true,
+      reward: ECONOMY_COSTS.AD_REWARD_COINS,
+      user: await this.getUser(userId),
+    };
   }
 
   async activatePro(userId) {

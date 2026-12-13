@@ -444,29 +444,53 @@ export default function App() {
 
   const handleWatchRewardAd = async () => {
     if (!user?.id) return;
-    const res = await apiFetch(`/api/users/${user.id}/ad-reward`, { method: 'POST' });
-    setUser(res.user);
-    showToast(`Earned +${res.reward} coins from reward slot!`, 'success');
+    try {
+      const res = await apiFetch(`/api/users/${user.id}/ad-reward`, { method: 'POST' });
+      setUser(res.user);
+      if (res.claimed) {
+        showToast(`Earned +${res.reward} coins from reward slot!`, 'success');
+      } else if (res.reason === 'DAILY_LIMIT') {
+        showToast('Daily rewarded ad limit reached (4/4 today). Come back tomorrow!', 'info');
+      } else {
+        const secs = Math.max(1, Math.ceil((res.remainingMs || 60000) / 1000));
+        const mins = Math.floor(secs / 60);
+        const remSecs = secs % 60;
+        showToast(
+          `Cooldown active: next +25 coins in ${mins > 0 ? `${mins}m ` : ''}${remSecs}s`,
+          'info'
+        );
+      }
+    } catch (err) {
+      showToast(err.message || 'Could not claim ad reward', 'error');
+    }
   };
 
   const handleBuyPack = async (packId) => {
     if (!user?.id) return;
-    const res = await apiFetch(`/api/users/${user.id}/purchase-coins`, {
-      method: 'POST',
-      body: JSON.stringify({ packId }),
-    });
-    setUser(res.user);
-    showToast(`Added +${res.pack.coins} coins to wallet!`, 'success');
-    const txData = await apiFetch(`/api/users/${user.id}/transactions`).catch(() => ({}));
-    if (txData.transactions) setTransactions(txData.transactions);
+    try {
+      const res = await apiFetch(`/api/users/${user.id}/purchase-coins`, {
+        method: 'POST',
+        body: JSON.stringify({ packId }),
+      });
+      setUser(res.user);
+      showToast(`Added +${res.pack.coins} coins to wallet!`, 'success');
+      const txData = await apiFetch(`/api/users/${user.id}/transactions`).catch(() => ({}));
+      if (txData.transactions) setTransactions(txData.transactions);
+    } catch (err) {
+      showToast(err.message || 'Payments launching soon!', 'info');
+    }
   };
 
   const handleActivatePro = async () => {
     if (!user?.id) return;
-    const res = await apiFetch(`/api/users/${user.id}/activate-pro`, { method: 'POST' });
-    setUser(res.user);
-    setModal(null);
-    showToast('Welcome to VibeMatch Pro! All filters & ad-free mode unlocked.', 'success');
+    try {
+      const res = await apiFetch(`/api/users/${user.id}/activate-pro`, { method: 'POST' });
+      setUser(res.user);
+      setModal(null);
+      showToast('Welcome to VibeMatch Pro! All filters & ad-free mode unlocked.', 'success');
+    } catch (err) {
+      showToast(err.message || 'Pro checkout launching soon!', 'info');
+    }
   };
 
   const handleSaveProfile = async (profile) => {
@@ -719,6 +743,7 @@ export default function App() {
         <WalletModal
           user={user}
           coinPacks={catalog.coinPacks || []}
+          paymentsEnabled={Boolean(catalog.paymentsEnabled)}
           transactions={transactions}
           onClose={() => setModal(null)}
           onBuyPack={handleBuyPack}
@@ -731,6 +756,7 @@ export default function App() {
         <ProModal
           user={user}
           proPlan={catalog.proPlan}
+          paymentsEnabled={Boolean(catalog.paymentsEnabled)}
           onClose={() => setModal(null)}
           onActivatePro={handleActivatePro}
         />

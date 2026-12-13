@@ -81,6 +81,7 @@ export async function createApp({ dbPath, databaseUrl } = {}) {
       languages: LANGUAGES,
       vibeStations: VIBE_STATIONS,
       roomCategories: ROOM_CATEGORIES,
+      paymentsEnabled: process.env.ALLOW_PREVIEW_PURCHASES === 'true',
     });
   });
 
@@ -140,6 +141,12 @@ export async function createApp({ dbPath, databaseUrl } = {}) {
 
   app.post('/api/users/:id/purchase-coins', async (req, res) => {
     try {
+      if (process.env.ALLOW_PREVIEW_PURCHASES !== 'true') {
+        return res.status(402).json({
+          error:
+            'Online checkout (UPI / Razorpay) is launching soon! Earn free coins via Daily Streak (+35), Referrals (+75), and Rewarded Ads.',
+        });
+      }
       const pack = COIN_PACKS.find((p) => p.id === req.body?.packId);
       if (!pack) return res.status(404).json({ error: 'Coin pack not found' });
 
@@ -155,6 +162,11 @@ export async function createApp({ dbPath, databaseUrl } = {}) {
 
   app.post('/api/users/:id/activate-pro', async (req, res) => {
     try {
+      if (process.env.ALLOW_PREVIEW_PURCHASES !== 'true') {
+        return res.status(402).json({
+          error: 'Pro online checkout (UPI / Razorpay / Card) is launching soon!',
+        });
+      }
       const user = await store.activatePro(req.params.id);
       res.json({ user });
     } catch (err) {

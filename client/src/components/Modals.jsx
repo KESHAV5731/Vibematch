@@ -5,6 +5,7 @@ import { validateDisplayName } from '../utils/nameCheck';
 export function WalletModal({
   user,
   coinPacks = [],
+  paymentsEnabled = false,
   transactions = [],
   onClose,
   onBuyPack,
@@ -53,9 +54,16 @@ export function WalletModal({
         </div>
       </div>
 
-      <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-400">
-        Top Up Coins (UPI / Card / Stripe Ready)
-      </h3>
+      <div className="mb-2 flex items-center justify-between">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+          Top Up Coins (UPI / Card / Razorpay)
+        </h3>
+        {!paymentsEnabled && (
+          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-300">
+            Checkout Launching Soon
+          </span>
+        )}
+      </div>
       <div className="grid gap-2.5 sm:grid-cols-2">
         {coinPacks.map((pack) => (
           <button
@@ -72,7 +80,9 @@ export function WalletModal({
             </div>
             <div className="text-right">
               <p className="font-display text-sm font-bold text-amber-300">₹{pack.priceInr}</p>
-              <p className="text-[10px] text-slate-400">${pack.priceUsd}</p>
+              <p className="text-[10px] text-slate-400">
+                {paymentsEnabled ? `$${pack.priceUsd}` : 'Soon'}
+              </p>
             </div>
           </button>
         ))}
@@ -106,7 +116,7 @@ export function WalletModal({
   );
 }
 
-export function ProModal({ user, proPlan, onClose, onActivatePro }) {
+export function ProModal({ user, proPlan, paymentsEnabled = false, onClose, onActivatePro }) {
   return (
     <ModalShell title="Upgrade to VibeMatch Pro" onClose={onClose}>
       <div className="rounded-2xl border border-fuchsia-400/30 bg-gradient-to-br from-violet-950/70 via-fuchsia-950/40 to-cyan-950/40 p-5">
@@ -142,7 +152,11 @@ export function ProModal({ user, proPlan, onClose, onActivatePro }) {
           onClick={onActivatePro}
           className="mt-5 w-full rounded-xl bg-gradient-to-r from-violet-500 via-fuchsia-500 to-cyan-400 py-3 font-display text-sm font-bold text-white shadow-lg transition hover:brightness-110 disabled:opacity-60"
         >
-          {user?.isPro ? 'Pro Membership Active ✓' : 'Activate Pro Preview (+250 Bonus Coins)'}
+          {user?.isPro
+            ? 'Pro Membership Active ✓'
+            : paymentsEnabled
+              ? 'Activate Pro (+250 Bonus Coins)'
+              : 'UPI / Card Checkout Launching Soon'}
         </button>
       </div>
     </ModalShell>
