@@ -1,0 +1,242 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { createDatabase } from '../db.js';
+import { Matchmaker } from '../matchmaker.js';
+import { createApp } from '../index.js';
+import { translateMessage } from '../translate.js';
+
+const require = createRequire(import.meta.url);
+const { io: Client } = require('../../client/node_modules/socket.io-client');
+
+test('Matchmaker prioritizes shared interests and enforces VIP filters', () => {
+  const mm = new Matchmaker();
+
+  // User A queued looking for coding + music
+  mm.enqueue({
+    socketId: 's1',
+    userId: 'u1',
+    nickname: 'Alice',
+    avatar: '⚡',
+    mode: 'text',
+    interests: ['coding', 'music'],
+    gender: 'female',
+    region: 'India',
+  });
+
+  // User B queued with no shared interests
+  mm.enqueue({
+    socketId: 's2',
+    userId: 'u2',
+    nickname: 'Bob',
+    avatar: '🔥',
+    mode: 'video', // different mode
+    interests: ['sports'],
+    gender: 'male',
+    region: 'India',
+  });
+
+  // User C joins text mode with shared interest 'coding' -> should match Alice
+  const res = mm.enqueue({
+    socketId: 's3',
+    userId: 'u3',
+    nickname: 'Charlie',
+    avatar: '🎧',
+    mode: 'text',
+    interests: ['coding'],
+    gender: 'male',
+    region: 'India',
+    wantGender: 'female',
+  });
+
+  assert.equal(res.matched, true);
+  assert.equal(res.a.userId, 'u3');
+  assert.equal(res.b.userId, 'u1');
+  assert.deepEqual(res.sharedInterests, ['coding']);
+});
+
+test('VibeStore handles atomic coins, gifts, Pro upgrade, and student groups', () => {
+  const store = createDatabase(':memory:');
+  try {
+    const alice = store.ensureUser('alice_1', { nickname: 'Alice' });
+    const bob = store.ensureUser('bob_1', { nickname: 'Bob' });
+
+    assert.equal(alice.coins, 100);
+    assert.throws(() => store.adjustCoins('alice_1', -500, 'test'), /INSUFFICIENT_COINS/);
+
+    // Gift: Rose costs 10, creator gets 70% = 7
+    const giftRes = store.sendGift('alice_1', 'bob_1', 'rose');
+    assert.equal(giftRes.sender.coins, 90);
+    assert.equal(giftRes.recipient.coins, 107);
+
+    // Daily claim works once, then respects cooldown
+    const claim1 = store.claimDailyReward('alice_1');
+    assert.equal(claim1.claimed, true);
+    assert.equal(claim1.user.coins, 125);
+    const claim2 = store.claimDailyReward('alice_1');
+    assert.equal(claim2.claimed, false);
+
+    // Student room with passcode & entry fee
+    const room = store.createRoom({
+      hostId: 'alice_1',
+      title: 'GATE CS Study Batch',
+      topic: 'study',
+      description: 'Daily OS & DBMS revision',
+      entryCoins: 20,
+      isPrivate: true,
+      passcode: 'gate2027',
+    });
+    assert.equal(room.hasPasscode, true);
+    assert.throws(() => store.unlockRoom(room.id, 'bob_1', 'wrong'), /INVALID_PASSCODE/);
+
+    const unlocked = store.unlockRoom(room.id, 'bob_1', 'gate2027');
+    assert.equal(unlocked.unlocked, true);
+    assert.equal(unlocked.user.coins, 87); // 107 - 20
+    assert.equal(store.getUser('alice_1').coins, 141); // 125 + 80% of 20 (16)
+  } finally {
+    store.close();
+  }
+});
+
+test('End-to-end Socket.IO matching, Vibe Sync, gifts, and mutual Keep', async () => {
+  const { server, store } = await createApp({ dbPath: ':memory:', databaseUrl: '' });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  const c1 = Client(baseUrl, { transports: ['websocket'] });
+  const c2 = Client(baseUrl, { transports: ['websocket'] });
+
+  const emitAck = (sock, event, payload) =>
+    new Promise((resolve) => sock.emit(event, payload, resolve));
+
+  const waitFor = (sock, event) =>
+    new Promise((resolve) => sock.once(event, resolve));
+
+  try {
+    await Promise.all([waitFor(c1, 'connect'), waitFor(c2, 'connect')]);
+    const auth1 = await emitAck(c1, 'auth:hello', { nickname: 'StudentA' });
+    const auth2 = await emitAck(c2, 'auth:hello', { nickname: 'StudentB' });
+    assert.equal(auth1.ok, true);
+    assert.equal(auth2.ok, true);
+
+    const match1Promise = waitFor(c1, 'match:found');
+    const match2Promise = waitFor(c2, 'match:found');
+
+    await emitAck(c1, 'queue:join', { mode: 'text', interests: ['dsa'] });
+    await emitAck(c2, 'queue:join', { mode: 'text', interests: ['dsa'] });
+
+    const [m1, m2] = await Promise.all([match1Promise, match2Promise]);
+    assert.equal(m1.roomId, m2.roomId);
+    assert.deepEqual(m1.sharedInterests, ['dsa']);
+
+    // Mutual Vibe Sync invite -> accept -> synced media state
+    const invitedPromise = waitFor(c2, 'vibesync:invited');
+    await emitAck(c1, 'vibesync:invite', {});
+    const invited = await invitedPromise;
+    assert.equal(invited.fromName, 'StudentA');
+
+    const started1 = waitFor(c1, 'vibesync:started');
+    const started2 = waitFor(c2, 'vibesync:started');
+    c2.emit('vibesync:respond', { accept: true });
+    await Promise.all([started1, started2]);
+
+    const mediaPromise = waitFor(c2, 'vibesync:state');
+    c1.emit('vibesync:state', {
+      action: 'load',
+      sourceType: 'youtube',
+      youtubeId: 'jfKfPfyJRdk',
+      isPlaying: true,
+    });
+    const mediaState = await mediaPromise;
+    assert.equal(mediaState.youtubeId, 'jfKfPfyJRdk');
+    assert.equal(mediaState.isPlaying, true);
+
+    // Mutual Keep -> Friends
+    const keptPromise = waitFor(c1, 'match:kept');
+    await emitAck(c1, 'match:keep', {});
+    await emitAck(c2, 'match:keep', {});
+    const kept = await keptPromise;
+    assert.equal(kept.mutual, true);
+  } finally {
+    c1.disconnect();
+    c2.disconnect();
+    store.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('Referral system rewards both inviter and new user and prevents abuse', () => {
+  const store = createDatabase(':memory:');
+  try {
+    const inviter = store.ensureUser('inviter_1', { nickname: 'Inviter' });
+    assert.ok(inviter.referralCode.startsWith('VIBE'));
+
+    // Self-referral blocked
+    assert.throws(() => store.applyReferral('inviter_1', inviter.referralCode), /CANNOT_REFER_SELF/);
+
+    // New user joins via referral code
+    const newbie = store.ensureUser('newbie_1', {
+      nickname: 'Newbie',
+      referralCode: inviter.referralCode,
+    });
+    assert.equal(newbie.coins, 150); // 100 welcome + 50 referral bonus
+    assert.equal(store.getUser('inviter_1').coins, 175); // 100 welcome + 75 reward
+
+    // Duplicate claim blocked
+    assert.throws(() => store.applyReferral('newbie_1', inviter.referralCode), /REFERRAL_ALREADY_USED/);
+
+    const stats = store.getReferralStats('inviter_1');
+    assert.equal(stats.referredCount, 1);
+    assert.equal(stats.totalEarned, 75);
+  } finally {
+    store.close();
+  }
+});
+
+test('Country filter is free while Gender filter charges coins, and translator works across languages', async () => {
+  const { server, store } = await createApp({ dbPath: ':memory:', databaseUrl: '' });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const c1 = Client(baseUrl, { transports: ['websocket'] });
+  const emitAck = (sock, event, payload) =>
+    new Promise((resolve) => sock.emit(event, payload, resolve));
+  const waitFor = (sock, event) =>
+    new Promise((resolve) => sock.once(event, resolve));
+
+  try {
+    await waitFor(c1, 'connect');
+    const auth1 = await emitAck(c1, 'auth:hello', { nickname: 'GlobalUser', region: 'India' });
+    assert.equal(auth1.user.coins, 100);
+
+    // Selecting foreign country filter only -> 0 coins charged!
+    const q1 = await emitAck(c1, 'queue:join', {
+      mode: 'text',
+      wantRegion: 'United States',
+      wantGender: 'any',
+    });
+    assert.equal(q1.ok, true);
+    assert.equal(q1.user.coins, 100);
+
+    c1.emit('queue:leave');
+
+    // Selecting Gender filter -> 15 coins charged!
+    const q2 = await emitAck(c1, 'queue:join', {
+      mode: 'text',
+      wantRegion: 'United States',
+      wantGender: 'female',
+    });
+    assert.equal(q2.ok, true);
+    assert.equal(q2.user.coins, 85);
+
+    const es = await translateMessage('hello', 'es');
+    assert.ok(es.translatedText.toLowerCase().includes('hola'));
+    const hi = await translateMessage('how are you', 'hi');
+    assert.ok(hi.translatedText.length > 0);
+  } finally {
+    c1.disconnect();
+    store.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

@@ -1,0 +1,731 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { io } from 'socket.io-client';
+import AgeGateModal from './components/AgeGateModal';
+import ChatStage from './components/ChatStage';
+import FriendsView from './components/FriendsView';
+import GroupsView from './components/GroupsView';
+import MatchLobby from './components/MatchLobby';
+import {
+  CreateGroupModal,
+  ProModal,
+  ProfileModal,
+  ReferralModal,
+  ReportModal,
+  WalletModal,
+} from './components/Modals';
+import Navbar from './components/Navbar';
+import PolicyModal from './components/PolicyModal';
+import { useWebRTC } from './hooks/useWebRTC';
+import { apiFetch, getSavedUserId, saveUserId } from './utils/api';
+
+export default function App() {
+  const [socket, setSocket] = useState(null);
+  const [user, setUser] = useState(null);
+  const [catalog, setCatalog] = useState({});
+  const [stats, setStats] = useState({ onlineUsers: 1, roomCounts: {} });
+  const [activeTab, setActiveTab] = useState('match'); // match | groups | friends
+  const [toast, setToast] = useState(null);
+
+  // Match Lobby & Active Match State
+  const [mode, setMode] = useState('text');
+  const [interests, setInterests] = useState(['music', 'coding']);
+  const [wantGender, setWantGender] = useState('any');
+  const [wantRegion, setWantRegion] = useState('Global');
+  const [useBoost, setUseBoost] = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
+  const [myLang, setMyLang] = useState(() => localStorage.getItem('vibematch_lang') || 'en');
+  const [autoTranslate, setAutoTranslate] = useState(true);
+
+  const [match, setMatch] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [partnerTyping, setPartnerTyping] = useState(false);
+  const [floatingGift, setFloatingGift] = useState(null);
+  const [keepState, setKeepState] = useState('idle'); // idle | sent | mutual
+  const [vibeSyncState, setVibeSyncState] = useState('idle'); // idle | pending | active
+  const [vibeSyncInviteFrom, setVibeSyncInviteFrom] = useState('');
+  const [vibeSyncMedia, setVibeSyncMedia] = useState(null);
+
+  // Groups State
+  const [rooms, setRooms] = useState([]);
+  const [activeRoom, setActiveRoom] = useState(null);
+  const [roomMessages, setRoomMessages] = useState([]);
+  const [roomMediaState, setRoomMediaState] = useState(null);
+
+  // Friends & Direct Messaging State
+  const [friends, setFriends] = useState([]);
+  const [activeFriend, setActiveFriend] = useState(null);
+  const [directMessages, setDirectMessages] = useState([]);
+
+  // Modals
+  const [ageVerified, setAgeVerified] = useState(
+    () => localStorage.getItem('vibematch_age_verified_v1') === 'true'
+  );
+  const [showPolicy, setShowPolicy] = useState(false);
+  const [modal, setModal] = useState(null); // wallet | pro | profile | createGroup | report | referral
+  const [transactions, setTransactions] = useState([]);
+  const [referralStats, setReferralStats] = useState(null);
+
+  const toastTimerRef = useRef(null);
+  const showToast = useCallback((text, tone = 'info') => {
+    setToast({ text, tone });
+    clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 3400);
+  }, []);
+
+  const webrtc = useWebRTC(socket);
+  const webrtcRef = useRef(webrtc);
+  webrtcRef.current = webrtc;
+
+  const refreshFriends = useCallback(async (userId) => {
+    if (!userId) return;
+    const data = await apiFetch(`/api/users/${userId}/friends`).catch(() => ({ friends: [] }));
+    setFriends(data.friends || []);
+  }, []);
+
+  const refreshRooms = useCallback(async (userId) => {
+    const data = await apiFetch(`/api/rooms?userId=${encodeURIComponent(userId || '')}`).catch(
+      () => ({ rooms: [] })
+    );
+    setRooms(data.rooms || []);
+  }, []);
+
+  // Initial catalog + socket setup
+  useEffect(() => {
+    apiFetch('/api/catalog').then(setCatalog).catch(() => {});
+
+    const s = io(window.location.origin, {
+      transports: ['websocket', 'polling'],
+    });
+    setSocket(s);
+
+    s.on('connect', () => {
+      const savedId = getSavedUserId();
+      const urlParams = new URLSearchParams(window.location.search);
+      const refCode = urlParams.get('ref') || '';
+
+      s.emit('auth:hello', { userId: savedId || undefined, referralCode: refCode }, (res) => {
+        if (res?.ok && res.user) {
+          saveUserId(res.user.id);
+          setUser(res.user);
+          if (res.stats) setStats(res.stats);
+          if (res.referralApplied) {
+            showToast('Referral bonus unlocked! +50 Welcome Coins added!', 'success');
+          }
+          if (refCode) {
+            window.history.replaceState({}, '', window.location.pathname);
+          }
+          refreshFriends(res.user.id);
+          refreshRooms(res.user.id);
+        } else if (res?.error) {
+          showToast(res.error, 'error');
+        }
+      });
+    });
+
+    s.on('user:updated', (nextUser) => {
+      setUser(nextUser);
+    });
+
+    s.on('referral:rewarded', ({ friendName, rewardCoins }) => {
+      showToast(`${friendName} joined with your invite! +${rewardCoins} Coins earned!`, 'success');
+    });
+
+    s.on('stats:update', (nextStats) => {
+      setStats(nextStats);
+    });
+
+    s.on('match:found', (payload) => {
+      setIsSearching(false);
+      setActiveTab('match');
+      setMatch({ ...payload, ended: false });
+      setMessages([
+        {
+          id: `sys_${Date.now()}`,
+          type: 'system',
+          text: `Connected with ${payload.partner.avatar} ${payload.partner.nickname}! Say hi or drop an Icebreaker.`,
+        },
+      ]);
+      setPartnerTyping(false);
+      setKeepState('idle');
+      setVibeSyncState('idle');
+      setVibeSyncInviteFrom('');
+      setVibeSyncMedia(null);
+      webrtcRef.current.startCall({
+        mode: payload.mode,
+        isInitiator: payload.isInitiator,
+      });
+    });
+
+    s.on('match:ended', ({ reason }) => {
+      webrtcRef.current.stopAllMedia();
+      setMatch((prev) => (prev ? { ...prev, ended: true } : prev));
+      setPartnerTyping(false);
+      setVibeSyncState('idle');
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `sys_end_${Date.now()}`,
+          type: 'system',
+          text:
+            reason === 'reported'
+              ? 'Chat ended for safety review.'
+              : 'Stranger disconnected. Tap Find Next to match someone new!',
+        },
+      ]);
+    });
+
+    s.on('chat:message', (msg) => {
+      setMessages((prev) => [...prev, { ...msg, type: 'text' }]);
+    });
+
+    s.on('chat:typing', ({ isTyping }) => {
+      setPartnerTyping(Boolean(isTyping));
+    });
+
+    s.on('chat:icebreaker', (card) => {
+      setMessages((prev) => [...prev, { ...card, type: 'icebreaker' }]);
+    });
+
+    s.on('chat:gift', (giftEvent) => {
+      setMessages((prev) => [...prev, { ...giftEvent, type: 'gift' }]);
+      setFloatingGift(giftEvent);
+      setTimeout(() => setFloatingGift(null), 2900);
+    });
+
+    s.on('match:keep_request', ({ fromName }) => {
+      showToast(`${fromName} tapped Keep! Tap Keep to become Friends.`, 'success');
+    });
+
+    s.on('match:kept', ({ message }) => {
+      setKeepState('mutual');
+      setMessages((prev) => [...prev, { id: `kept_${Date.now()}`, type: 'system', text: message }]);
+      showToast(message, 'success');
+      const uid = getSavedUserId();
+      if (uid) refreshFriends(uid);
+    });
+
+    s.on('vibesync:invited', ({ fromName }) => {
+      setVibeSyncInviteFrom(fromName);
+      showToast(`${fromName} invited you to Vibe Sync (Music/Watch Together)!`, 'info');
+    });
+
+    s.on('vibesync:started', ({ message }) => {
+      setVibeSyncState('active');
+      setVibeSyncInviteFrom('');
+      setMessages((prev) => [...prev, { id: `vs_${Date.now()}`, type: 'system', text: message }]);
+      showToast('Vibe Sync unlocked! Pick a song or video.', 'success');
+    });
+
+    s.on('vibesync:declined', ({ byName }) => {
+      setVibeSyncState('idle');
+      showToast(`${byName} is not ready for Vibe Sync yet.`, 'info');
+    });
+
+    s.on('vibesync:state', (state) => {
+      setVibeSyncMedia(state);
+    });
+
+    s.on('vibesync:closed', () => {
+      setVibeSyncState('idle');
+      setVibeSyncMedia(null);
+    });
+
+    s.on('rooms:created', (newRoom) => {
+      setRooms((prev) => {
+        if (prev.some((r) => r.id === newRoom.id)) return prev;
+        return [newRoom, ...prev];
+      });
+    });
+
+    s.on('room:system', (evt) => {
+      setRoomMessages((prev) => [...prev, { ...evt, type: 'system' }]);
+    });
+
+    s.on('room:message', (msg) => {
+      setRoomMessages((prev) => [...prev, { ...msg, type: 'text' }]);
+    });
+
+    s.on('room:vibesync', (state) => {
+      setRoomMediaState(state);
+    });
+
+    s.on('dm:message', (msg) => {
+      setDirectMessages((prev) => [...prev, msg]);
+    });
+
+    return () => {
+      webrtcRef.current.stopAllMedia();
+      s.disconnect();
+    };
+  }, [refreshFriends, refreshRooms, showToast]);
+
+  // Actions
+  const handleStartMatch = () => {
+    if (!socket) return;
+    setIsSearching(true);
+    socket.emit(
+      'queue:join',
+      { mode, interests, wantGender, wantRegion, useBoost },
+      (res) => {
+        if (!res?.ok) {
+          setIsSearching(false);
+          showToast(res?.error || 'Could not join queue', 'error');
+        }
+      }
+    );
+  };
+
+  const handleCancelMatch = () => {
+    socket?.emit('queue:leave');
+    setIsSearching(false);
+  };
+
+  const handleSkip = () => {
+    webrtc.stopAllMedia();
+    socket?.emit('match:skip', { avoidRecent: true });
+    setMatch(null);
+    setVibeSyncState('idle');
+    handleStartMatch();
+  };
+
+  const handleNextSearch = () => {
+    webrtc.stopAllMedia();
+    setMatch(null);
+    setVibeSyncState('idle');
+    handleStartMatch();
+  };
+
+  const handleSendGift = (giftId) => {
+    socket?.emit('chat:gift', { giftId }, (res) => {
+      if (!res?.ok) showToast(res?.error || 'Gift failed', 'error');
+    });
+  };
+
+  const handleRequestKeep = () => {
+    socket?.emit('match:keep', {}, (res) => {
+      if (res?.ok && !res.mutual) {
+        setKeepState('sent');
+        showToast('Keep request sent! Waiting for stranger...', 'info');
+      }
+    });
+  };
+
+  const handleInviteVibeSync = () => {
+    if (vibeSyncState === 'active') return;
+    socket?.emit('vibesync:invite', {}, (res) => {
+      if (res?.ok && !res.started) {
+        setVibeSyncState('pending');
+        showToast('Vibe Sync invite sent!', 'info');
+      }
+    });
+  };
+
+  const handleRespondVibeSync = (accept) => {
+    setVibeSyncInviteFrom('');
+    socket?.emit('vibesync:respond', { accept });
+  };
+
+  const handleReportSubmit = (reason) => {
+    webrtc.stopAllMedia();
+    socket?.emit('match:report', { reason }, () => {
+      setModal(null);
+      setMatch(null);
+      showToast('Report submitted. Stranger disconnected.', 'info');
+    });
+  };
+
+  const handleTranslateText = useCallback(async (text, targetLang) => {
+    try {
+      return await apiFetch('/api/translate', {
+        method: 'POST',
+        body: JSON.stringify({ text, targetLang }),
+      });
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const handleChangeMyLang = (code) => {
+    setMyLang(code);
+    localStorage.setItem('vibematch_lang', code);
+  };
+
+  // Economy Actions
+  const openWallet = async () => {
+    setModal('wallet');
+    if (user?.id) {
+      const data = await apiFetch(`/api/users/${user.id}/transactions`).catch(() => ({
+        transactions: [],
+      }));
+      setTransactions(data.transactions || []);
+    }
+  };
+
+  const openReferral = async () => {
+    setModal('referral');
+    if (user?.id) {
+      const statsData = await apiFetch(`/api/users/${user.id}/referrals`).catch(() => null);
+      if (statsData) setReferralStats(statsData);
+    }
+  };
+
+  const handleApplyReferralCode = async (code) => {
+    if (!user?.id) return;
+    try {
+      const res = await apiFetch(`/api/users/${user.id}/apply-referral`, {
+        method: 'POST',
+        body: JSON.stringify({ code }),
+      });
+      setUser(res.user);
+      const statsData = await apiFetch(`/api/users/${user.id}/referrals`).catch(() => null);
+      if (statsData) setReferralStats(statsData);
+      showToast(`Success! +${res.rewardNewUser} bonus coins added!`, 'success');
+    } catch (err) {
+      const msg =
+        err.message === 'INVALID_REFERRAL_CODE'
+          ? 'Referral code not found.'
+          : err.message === 'CANNOT_REFER_SELF'
+            ? 'You cannot use your own referral code.'
+            : err.message === 'REFERRAL_ALREADY_USED'
+              ? 'Referral bonus already claimed.'
+              : err.message;
+      showToast(msg, 'error');
+    }
+  };
+
+  const handleClaimDaily = async () => {
+    if (!user?.id) return;
+    const res = await apiFetch(`/api/users/${user.id}/daily-reward`, { method: 'POST' });
+    setUser(res.user);
+    if (res.claimed) {
+      showToast(`Claimed +${res.reward} daily coins!`, 'success');
+    } else {
+      showToast('Daily reward already claimed today.', 'info');
+    }
+  };
+
+  const handleWatchRewardAd = async () => {
+    if (!user?.id) return;
+    const res = await apiFetch(`/api/users/${user.id}/ad-reward`, { method: 'POST' });
+    setUser(res.user);
+    showToast(`Earned +${res.reward} coins from reward slot!`, 'success');
+  };
+
+  const handleBuyPack = async (packId) => {
+    if (!user?.id) return;
+    const res = await apiFetch(`/api/users/${user.id}/purchase-coins`, {
+      method: 'POST',
+      body: JSON.stringify({ packId }),
+    });
+    setUser(res.user);
+    showToast(`Added +${res.pack.coins} coins to wallet!`, 'success');
+    const txData = await apiFetch(`/api/users/${user.id}/transactions`).catch(() => ({}));
+    if (txData.transactions) setTransactions(txData.transactions);
+  };
+
+  const handleActivatePro = async () => {
+    if (!user?.id) return;
+    const res = await apiFetch(`/api/users/${user.id}/activate-pro`, { method: 'POST' });
+    setUser(res.user);
+    setModal(null);
+    showToast('Welcome to VibeMatch Pro! All filters & ad-free mode unlocked.', 'success');
+  };
+
+  const handleSaveProfile = async (profile) => {
+    if (!user?.id) return;
+    const res = await apiFetch(`/api/users/${user.id}/profile`, {
+      method: 'PUT',
+      body: JSON.stringify(profile),
+    });
+    setUser(res.user);
+    setModal(null);
+    showToast('Profile updated!', 'success');
+  };
+
+  // Groups Actions
+  const handleJoinRoom = (room, passcode) => {
+    socket?.emit('room:join', { roomId: room.id, passcode }, (res) => {
+      if (!res?.ok) {
+        showToast(
+          res?.error === 'INVALID_PASSCODE'
+            ? 'Wrong passcode!'
+            : res?.error === 'INSUFFICIENT_COINS'
+              ? 'Not enough coins to unlock this group.'
+              : res?.error || 'Could not join group',
+          'error'
+        );
+        return;
+      }
+      setActiveRoom(room);
+      setRoomMessages([
+        {
+          id: `sys_room_${Date.now()}`,
+          type: 'system',
+          text: `Joined "${room.title}". Be respectful & enjoy the discussion!`,
+        },
+      ]);
+      setRoomMediaState(res.mediaState || null);
+      refreshRooms(user?.id);
+    });
+  };
+
+  const handleLeaveRoom = () => {
+    if (activeRoom) {
+      socket?.emit('room:leave', { roomId: activeRoom.id });
+    }
+    setActiveRoom(null);
+    setRoomMessages([]);
+    setRoomMediaState(null);
+  };
+
+  const handleCreateGroup = async (groupPayload) => {
+    if (!user?.id) return;
+    try {
+      const res = await apiFetch('/api/rooms', {
+        method: 'POST',
+        body: JSON.stringify({ ...groupPayload, hostId: user.id }),
+      });
+      setModal(null);
+      await refreshRooms(user.id);
+      handleJoinRoom(res.room, groupPayload.passcode || '');
+      showToast(`Group "${res.room.title}" is live!`, 'success');
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
+
+  // Friends DM
+  const handleSelectFriend = async (friend) => {
+    setActiveFriend(friend);
+    if (user?.id) {
+      const res = await apiFetch(`/api/dm/${user.id}/${friend.id}`).catch(() => ({
+        messages: [],
+      }));
+      setDirectMessages(res.messages || []);
+    }
+  };
+
+  const handleSendDirectMessage = (toId, text) => {
+    socket?.emit('dm:send', { toId, text });
+  };
+
+  return (
+    <div className="relative min-h-screen pb-24 sm:pb-10">
+      {/* Subtle Animated Ambient Glow Orbs */}
+      <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+        <div className="animate-float-slow absolute -left-24 top-20 h-72 w-72 rounded-full bg-violet-600/15 blur-3xl" />
+        <div
+          className="animate-float-slow absolute -right-24 top-1/3 h-80 w-80 rounded-full bg-cyan-500/12 blur-3xl"
+          style={{ animationDelay: '-4s' }}
+        />
+      </div>
+      <Navbar
+        user={user}
+        stats={stats}
+        activeTab={activeTab}
+        onTabChange={(tab) => {
+          setActiveTab(tab);
+          if (tab === 'friends' && user?.id) refreshFriends(user.id);
+          if (tab === 'groups' && user?.id) refreshRooms(user.id);
+        }}
+        friendsCount={friends.length}
+        onOpenWallet={openWallet}
+        onOpenReferral={openReferral}
+        onOpenPro={() => setModal('pro')}
+        onOpenProfile={() => setModal('profile')}
+        onClaimDaily={handleClaimDaily}
+      />
+
+      {activeTab === 'match' && (
+        <>
+          {match ? (
+            <ChatStage
+              user={user}
+              match={match}
+              messages={messages}
+              partnerTyping={partnerTyping}
+              gifts={catalog.gifts || []}
+              vibeStations={catalog.vibeStations || []}
+              languages={catalog.languages || []}
+              myLang={myLang}
+              onChangeMyLang={handleChangeMyLang}
+              autoTranslate={autoTranslate}
+              onToggleAutoTranslate={() => setAutoTranslate((v) => !v)}
+              onTranslateText={handleTranslateText}
+              floatingGift={floatingGift}
+              keepState={keepState}
+              vibeSyncState={vibeSyncState}
+              vibeSyncInviteFrom={vibeSyncInviteFrom}
+              vibeSyncMedia={vibeSyncMedia}
+              localStream={webrtc.localStream}
+              remoteStream={webrtc.remoteStream}
+              micMuted={webrtc.micMuted}
+              camOff={webrtc.camOff}
+              isScreenSharing={webrtc.isScreenSharing}
+              mediaError={webrtc.mediaError}
+              onToggleMic={webrtc.toggleMic}
+              onToggleCam={webrtc.toggleCam}
+              onToggleScreenShare={webrtc.toggleScreenWatchParty}
+              onSendMessage={(t) => socket?.emit('chat:message', { text: t })}
+              onTyping={(val) => socket?.emit('chat:typing', { isTyping: val })}
+              onSendIcebreaker={() => socket?.emit('chat:icebreaker')}
+              onSendGift={handleSendGift}
+              onRequestKeep={handleRequestKeep}
+              onInviteVibeSync={handleInviteVibeSync}
+              onRespondVibeSync={handleRespondVibeSync}
+              onEmitVibeSync={(payload) => socket?.emit('vibesync:state', payload)}
+              onCloseVibeSync={() => socket?.emit('vibesync:close')}
+              onSkip={handleSkip}
+              onNextSearch={handleNextSearch}
+              onReport={() => setModal('report')}
+              onOpenPro={() => setModal('pro')}
+              onWatchRewardAd={handleWatchRewardAd}
+            />
+          ) : (
+            <MatchLobby
+              user={user}
+              stats={stats}
+              regions={catalog.regions || []}
+              costs={catalog.costs || {}}
+              isSearching={isSearching}
+              mode={mode}
+              setMode={setMode}
+              interests={interests}
+              setInterests={setInterests}
+              wantGender={wantGender}
+              setWantGender={setWantGender}
+              wantRegion={wantRegion}
+              setWantRegion={setWantRegion}
+              useBoost={useBoost}
+              setUseBoost={setUseBoost}
+              onStartMatch={handleStartMatch}
+              onCancelMatch={handleCancelMatch}
+              onOpenGroups={() => setActiveTab('groups')}
+              onOpenPro={() => setModal('pro')}
+              onOpenReferral={openReferral}
+              onOpenPolicy={() => setShowPolicy(true)}
+              onWatchRewardAd={handleWatchRewardAd}
+            />
+          )}
+        </>
+      )}
+
+      {activeTab === 'groups' && (
+        <GroupsView
+          user={user}
+          rooms={rooms}
+          categories={catalog.roomCategories || []}
+          roomCounts={stats.roomCounts || {}}
+          vibeStations={catalog.vibeStations || []}
+          activeRoom={activeRoom}
+          roomMessages={roomMessages}
+          roomMediaState={roomMediaState}
+          onJoinRoom={handleJoinRoom}
+          onLeaveRoom={handleLeaveRoom}
+          onSendRoomMessage={(roomId, text) => socket?.emit('room:message', { roomId, text })}
+          onEmitRoomVibeSync={(roomId, payload) =>
+            socket?.emit('room:vibesync', { roomId, ...payload })
+          }
+          onOpenCreateRoom={() => setModal('createGroup')}
+        />
+      )}
+
+      {activeTab === 'friends' && (
+        <FriendsView
+          user={user}
+          friends={friends}
+          activeFriend={activeFriend}
+          directMessages={directMessages}
+          onSelectFriend={handleSelectFriend}
+          onSendDirectMessage={handleSendDirectMessage}
+          onGoMatch={() => setActiveTab('match')}
+        />
+      )}
+
+      {/* Modals */}
+      {modal === 'wallet' && (
+        <WalletModal
+          user={user}
+          coinPacks={catalog.coinPacks || []}
+          transactions={transactions}
+          onClose={() => setModal(null)}
+          onBuyPack={handleBuyPack}
+          onClaimDaily={handleClaimDaily}
+          onWatchRewardAd={handleWatchRewardAd}
+        />
+      )}
+
+      {modal === 'pro' && (
+        <ProModal
+          user={user}
+          proPlan={catalog.proPlan}
+          onClose={() => setModal(null)}
+          onActivatePro={handleActivatePro}
+        />
+      )}
+
+      {modal === 'profile' && (
+        <ProfileModal
+          user={user}
+          avatars={catalog.avatars || []}
+          regions={catalog.regions || []}
+          onClose={() => setModal(null)}
+          onSave={handleSaveProfile}
+        />
+      )}
+
+      {modal === 'createGroup' && (
+        <CreateGroupModal
+          categories={catalog.roomCategories || []}
+          onClose={() => setModal(null)}
+          onCreate={handleCreateGroup}
+        />
+      )}
+
+      {modal === 'report' && (
+        <ReportModal
+          partnerName={match?.partner?.nickname}
+          onClose={() => setModal(null)}
+          onSubmit={handleReportSubmit}
+        />
+      )}
+
+      {modal === 'referral' && (
+        <ReferralModal
+          user={user}
+          referralStats={referralStats}
+          onClose={() => setModal(null)}
+          onApplyCode={handleApplyReferralCode}
+        />
+      )}
+
+      {!ageVerified && (
+        <AgeGateModal
+          onConfirm={() => {
+            localStorage.setItem('vibematch_age_verified_v1', 'true');
+            setAgeVerified(true);
+          }}
+          onOpenPolicy={() => setShowPolicy(true)}
+        />
+      )}
+
+      {showPolicy && <PolicyModal onClose={() => setShowPolicy(false)} />}
+
+      {/* Toast Notification */}
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 max-w-sm rounded-2xl border border-white/15 bg-[#121222]/95 px-4 py-3 text-xs font-semibold text-white shadow-2xl backdrop-blur-xl">
+          <span
+            className={`mr-2 inline-block h-2 w-2 rounded-full ${
+              toast.tone === 'error'
+                ? 'bg-rose-400'
+                : toast.tone === 'success'
+                  ? 'bg-emerald-400'
+                  : 'bg-violet-400'
+            }`}
+          />
+          {toast.text}
+        </div>
+      )}
+    </div>
+  );
+}
