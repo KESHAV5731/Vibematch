@@ -37,28 +37,12 @@ export default function AdBanner({ className = '' }) {
   );
 }
 
-const BANNER_320X50_HTML = `<!doctype html>
-<html>
-  <body style="margin:0;padding:0;background:transparent;display:flex;justify-content:center;align-items:center;overflow:hidden;">
-    <script>
-      atOptions = {
-        'key' : '5275d597239ba96b4d626d9cdbd1b4bc',
-        'format' : 'iframe',
-        'height' : 50,
-        'width' : 320,
-        'params' : {}
-      };
-    </script>
-    <script data-cfasync="false" src="https://bicea.org/22/5275d597239ba96b4d626d9cdbd1b4bc"></script>
-  </body>
-</html>`;
-
 export function Banner320x50({ className = '' }) {
   return (
     <div className={`flex w-full justify-center overflow-hidden ${className}`}>
       <iframe
         title="Sponsored Banner"
-        srcDoc={BANNER_320X50_HTML}
+        src="/ad-banner.html"
         width={320}
         height={50}
         scrolling="no"

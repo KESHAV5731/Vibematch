@@ -20,7 +20,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import AdBanner from './AdBanner';
+import AdBanner, { Banner320x50 } from './AdBanner';
 
 const TRENDING_TAGS = [
   'Study',
@@ -303,6 +303,15 @@ export default function MatchLobby({
               >
                 Cancel
               </button>
+            </div>
+          )}
+
+          {!user?.isPro && (
+            <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-2.5 lg:hidden">
+              <p className="mb-1 text-center text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                Sponsored
+              </p>
+              <Banner320x50 />
             </div>
           )}
         </div>
