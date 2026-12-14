@@ -1,10 +1,11 @@
 import { DatabaseSync } from 'node:sqlite';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_AVATARS, ECONOMY_COSTS, GIFTS, PRO_PLAN } from './catalog.js';
 import { PostgresStore } from './dbPostgres.js';
 import { validateDisplayName } from './moderation.js';
+import { safeTokenEquals } from './security.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -46,6 +47,7 @@ export function createDatabase(dbPath = path.join(__dirname, 'vibematch.db')) {
       is_banned INTEGER NOT NULL DEFAULT 0,
       referral_code TEXT,
       referred_by TEXT,
+      auth_token TEXT,
       created_at INTEGER NOT NULL
     );
 
@@ -138,6 +140,9 @@ export function createDatabase(dbPath = path.join(__dirname, 'vibematch.db')) {
   }
   if (!userColumns.some((c) => c.name === 'referred_by')) {
     db.exec('ALTER TABLE users ADD COLUMN referred_by TEXT');
+  }
+  if (!userColumns.some((c) => c.name === 'auth_token')) {
+    db.exec('ALTER TABLE users ADD COLUMN auth_token TEXT');
   }
 
   seedDefaultRooms(db);
@@ -276,13 +281,24 @@ export class VibeStore {
       : 'unspecified';
     const region = (profile.region || 'Global').slice(0, 32);
     const referralCode = this.#generateReferralCode();
+    const authToken = randomBytes(24).toString('hex');
 
     this.db
       .prepare(
-        `INSERT INTO users (id, nickname, avatar, gender, region, coins, is_pro, referral_code, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`
+        `INSERT INTO users (id, nickname, avatar, gender, region, coins, is_pro, referral_code, auth_token, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`
       )
-      .run(userId, nickname, avatar, gender, region, ECONOMY_COSTS.WELCOME_COINS, referralCode, now);
+      .run(
+        userId,
+        nickname,
+        avatar,
+        gender,
+        region,
+        ECONOMY_COSTS.WELCOME_COINS,
+        referralCode,
+        authToken,
+        now
+      );
 
     this.#logTx(userId, 'welcome', ECONOMY_COSTS.WELCOME_COINS, { note: 'Welcome bonus' });
 
@@ -295,6 +311,40 @@ export class VibeStore {
     }
 
     return this.getUser(userId);
+  }
+
+  authenticateUser(id, providedToken, profile = {}) {
+    if (!id) {
+      const user = this.ensureUser(undefined, profile);
+      const row = this.db.prepare('SELECT auth_token FROM users WHERE id = ?').get(user.id);
+      return { user, authToken: row.auth_token };
+    }
+
+    const row = this.db.prepare('SELECT auth_token FROM users WHERE id = ?').get(id);
+    if (!row) {
+      const user = this.ensureUser(id, profile);
+      const created = this.db.prepare('SELECT auth_token FROM users WHERE id = ?').get(user.id);
+      return { user, authToken: created.auth_token };
+    }
+
+    if (!row.auth_token) {
+      const freshToken = randomBytes(24).toString('hex');
+      this.db.prepare('UPDATE users SET auth_token = ? WHERE id = ?').run(freshToken, id);
+      return { user: this.getUser(id), authToken: freshToken };
+    }
+
+    if (!safeTokenEquals(providedToken, row.auth_token)) {
+      throw new Error('INVALID_SESSION_TOKEN');
+    }
+
+    return { user: this.getUser(id), authToken: row.auth_token };
+  }
+
+  verifySessionToken(userId, providedToken) {
+    if (!userId || !providedToken) return false;
+    const row = this.db.prepare('SELECT auth_token FROM users WHERE id = ?').get(userId);
+    if (!row || !row.auth_token) return false;
+    return safeTokenEquals(providedToken, row.auth_token);
   }
 
   updateProfile(userId, { nickname, avatar, gender, region }) {

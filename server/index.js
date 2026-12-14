@@ -21,6 +21,7 @@ import { Matchmaker } from './matchmaker.js';
 import { registerSocketHandlers } from './sockets.js';
 import { translateMessage } from './translate.js';
 import { startKeepAwake } from './keepAwake.js';
+import { createRateLimiter, securityHeadersMiddleware } from './security.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -37,9 +38,29 @@ export async function createApp({ dbPath, databaseUrl } = {}) {
   const store = await createStore({ dbPath, databaseUrl });
   const matchmaker = new Matchmaker();
 
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  app.use(securityHeadersMiddleware);
   app.use(cors());
-  app.use(express.json());
+  app.use(express.json({ limit: '32kb' }));
+
+  const apiLimiter = createRateLimiter({ windowMs: 60_000, max: 180 });
+  const strictLimiter = createRateLimiter({
+    windowMs: 60_000,
+    max: 30,
+    message: 'Rate limit exceeded. Please wait a minute.',
+  });
+  app.use('/api', apiLimiter);
+
+  async function requireSession(req, res, targetUserId) {
+    const token = req.headers['x-session-token'];
+    const ok = await store.verifySessionToken(targetUserId, token);
+    if (!ok) {
+      res.status(401).json({ error: 'Unauthorized session. Please refresh the page.' });
+      return false;
+    }
+    return true;
+  }
 
   app.get('/robots.txt', (req, res) => {
     const baseUrl = `${req.protocol}://${req.get('host')}`;
@@ -85,7 +106,7 @@ export async function createApp({ dbPath, databaseUrl } = {}) {
     });
   });
 
-  app.post('/api/translate', async (req, res) => {
+  app.post('/api/translate', strictLimiter, async (req, res) => {
     try {
       const { text, targetLang = 'en', sourceLang = 'auto' } = req.body || {};
       if (!text || !String(text).trim()) {
@@ -98,17 +119,24 @@ export async function createApp({ dbPath, databaseUrl } = {}) {
     }
   });
 
-  app.post('/api/session', async (req, res) => {
+  app.post('/api/session', strictLimiter, async (req, res) => {
     try {
-      const user = await store.ensureUser(req.body?.userId, req.body || {});
-      res.json({ user });
+      const token = req.headers['x-session-token'] || req.body?.authToken;
+      const { user, authToken } = await store.authenticateUser(
+        req.body?.userId,
+        token,
+        req.body || {}
+      );
+      res.json({ user, authToken });
     } catch (err) {
-      res.status(400).json({ error: err.message });
+      const status = err.message === 'INVALID_SESSION_TOKEN' ? 401 : 400;
+      res.status(status).json({ error: err.message });
     }
   });
 
   app.put('/api/users/:id/profile', async (req, res) => {
     try {
+      if (!(await requireSession(req, res, req.params.id))) return;
       const user = await store.updateProfile(req.params.id, req.body || {});
       res.json({ user });
     } catch (err) {
@@ -117,12 +145,14 @@ export async function createApp({ dbPath, databaseUrl } = {}) {
   });
 
   app.get('/api/users/:id/transactions', async (req, res) => {
+    if (!(await requireSession(req, res, req.params.id))) return;
     const transactions = await store.getTransactions(req.params.id);
     res.json({ transactions });
   });
 
   app.post('/api/users/:id/daily-reward', async (req, res) => {
     try {
+      if (!(await requireSession(req, res, req.params.id))) return;
       const result = await store.claimDailyReward(req.params.id);
       res.json(result);
     } catch (err) {
@@ -132,6 +162,7 @@ export async function createApp({ dbPath, databaseUrl } = {}) {
 
   app.post('/api/users/:id/ad-reward', async (req, res) => {
     try {
+      if (!(await requireSession(req, res, req.params.id))) return;
       const result = await store.claimAdReward(req.params.id);
       res.json(result);
     } catch (err) {
@@ -141,6 +172,7 @@ export async function createApp({ dbPath, databaseUrl } = {}) {
 
   app.post('/api/users/:id/purchase-coins', async (req, res) => {
     try {
+      if (!(await requireSession(req, res, req.params.id))) return;
       if (process.env.ALLOW_PREVIEW_PURCHASES !== 'true') {
         return res.status(402).json({
           error:
@@ -162,6 +194,7 @@ export async function createApp({ dbPath, databaseUrl } = {}) {
 
   app.post('/api/users/:id/activate-pro', async (req, res) => {
     try {
+      if (!(await requireSession(req, res, req.params.id))) return;
       if (process.env.ALLOW_PREVIEW_PURCHASES !== 'true') {
         return res.status(402).json({
           error: 'Pro online checkout (UPI / Razorpay / Card) is launching soon!',
@@ -176,6 +209,7 @@ export async function createApp({ dbPath, databaseUrl } = {}) {
 
   app.get('/api/users/:id/referrals', async (req, res) => {
     try {
+      if (!(await requireSession(req, res, req.params.id))) return;
       const stats = await store.getReferralStats(req.params.id);
       res.json(stats);
     } catch (err) {
@@ -185,6 +219,7 @@ export async function createApp({ dbPath, databaseUrl } = {}) {
 
   app.post('/api/users/:id/apply-referral', async (req, res) => {
     try {
+      if (!(await requireSession(req, res, req.params.id))) return;
       const result = await store.applyReferral(req.params.id, req.body?.code);
       if (result.referrer) {
         io.emit('user:updated_hint', { userId: result.referrer.id });
@@ -200,8 +235,9 @@ export async function createApp({ dbPath, databaseUrl } = {}) {
     res.json({ rooms });
   });
 
-  app.post('/api/rooms', async (req, res) => {
+  app.post('/api/rooms', strictLimiter, async (req, res) => {
     try {
+      if (req.body?.hostId && !(await requireSession(req, res, req.body.hostId))) return;
       const room = await store.createRoom(req.body || {});
       io.emit('rooms:created', room);
       res.status(201).json({ room });
@@ -211,16 +247,18 @@ export async function createApp({ dbPath, databaseUrl } = {}) {
   });
 
   app.get('/api/users/:id/friends', async (req, res) => {
+    if (!(await requireSession(req, res, req.params.id))) return;
     const friends = await store.getFriends(req.params.id);
     res.json({ friends });
   });
 
   app.get('/api/dm/:userId/:friendId', async (req, res) => {
+    if (!(await requireSession(req, res, req.params.userId))) return;
     const messages = await store.getDirectMessages(req.params.userId, req.params.friendId);
     res.json({ messages });
   });
 
-  app.post('/api/feedback', async (req, res) => {
+  app.post('/api/feedback', strictLimiter, async (req, res) => {
     try {
       const feedback = await store.submitFeedback(req.body || {});
       res.status(201).json({ ok: true, feedback });

@@ -1,7 +1,8 @@
 import pg from 'pg';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { DEFAULT_AVATARS, ECONOMY_COSTS, GIFTS, PRO_PLAN } from './catalog.js';
 import { validateDisplayName } from './moderation.js';
+import { safeTokenEquals } from './security.js';
 
 const { Pool } = pg;
 
@@ -31,6 +32,7 @@ export class PostgresStore {
         is_banned INTEGER NOT NULL DEFAULT 0,
         referral_code TEXT,
         referred_by TEXT,
+        auth_token TEXT,
         created_at BIGINT NOT NULL
       );
 
@@ -112,6 +114,7 @@ export class PostgresStore {
       );
     `);
 
+    await this.pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_token TEXT');
     await this.#seedDefaultRooms();
   }
 
@@ -242,11 +245,22 @@ export class PostgresStore {
       : 'unspecified';
     const region = (profile.region || 'Global').slice(0, 32);
     const referralCode = this.#generateReferralCode();
+    const authToken = randomBytes(24).toString('hex');
 
     await this.pool.query(
-      `INSERT INTO users (id, nickname, avatar, gender, region, coins, is_pro, referral_code, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, 0, $7, $8)`,
-      [userId, nickname, avatar, gender, region, ECONOMY_COSTS.WELCOME_COINS, referralCode, now]
+      `INSERT INTO users (id, nickname, avatar, gender, region, coins, is_pro, referral_code, auth_token, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, 0, $7, $8, $9)`,
+      [
+        userId,
+        nickname,
+        avatar,
+        gender,
+        region,
+        ECONOMY_COSTS.WELCOME_COINS,
+        referralCode,
+        authToken,
+        now,
+      ]
     );
 
     await this.#logTx(this.pool, userId, 'welcome', ECONOMY_COSTS.WELCOME_COINS, {
@@ -262,6 +276,44 @@ export class PostgresStore {
     }
 
     return this.getUser(userId);
+  }
+
+  async authenticateUser(id, providedToken, profile = {}) {
+    if (!id) {
+      const user = await this.ensureUser(undefined, profile);
+      const { rows } = await this.pool.query('SELECT auth_token FROM users WHERE id = $1', [
+        user.id,
+      ]);
+      return { user, authToken: rows[0].auth_token };
+    }
+
+    const { rows } = await this.pool.query('SELECT auth_token FROM users WHERE id = $1', [id]);
+    if (!rows[0]) {
+      const user = await this.ensureUser(id, profile);
+      const created = await this.pool.query('SELECT auth_token FROM users WHERE id = $1', [
+        user.id,
+      ]);
+      return { user, authToken: created.rows[0].auth_token };
+    }
+
+    if (!rows[0].auth_token) {
+      const freshToken = randomBytes(24).toString('hex');
+      await this.pool.query('UPDATE users SET auth_token = $1 WHERE id = $2', [freshToken, id]);
+      return { user: await this.getUser(id), authToken: freshToken };
+    }
+
+    if (!safeTokenEquals(providedToken, rows[0].auth_token)) {
+      throw new Error('INVALID_SESSION_TOKEN');
+    }
+
+    return { user: await this.getUser(id), authToken: rows[0].auth_token };
+  }
+
+  async verifySessionToken(userId, providedToken) {
+    if (!userId || !providedToken) return false;
+    const { rows } = await this.pool.query('SELECT auth_token FROM users WHERE id = $1', [userId]);
+    if (!rows[0] || !rows[0].auth_token) return false;
+    return safeTokenEquals(providedToken, rows[0].auth_token);
   }
 
   async updateProfile(userId, { nickname, avatar, gender, region }) {

@@ -270,6 +270,18 @@ test('Country filter is free while Gender filter charges coins, and translator w
     assert.equal(fbData.ok, true);
     assert.equal(fbData.feedback.rating, 5);
 
+    const token = auth1.authToken;
+    assert.ok(token);
+
+    // Security check: spoofing userId without valid session token fails with 401
+    const spoofRes = await fetch(`${baseUrl}/api/users/${auth1.user.id}/profile`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nickname: 'Hacker', gender: 'male' }),
+    });
+    assert.equal(spoofRes.status, 401);
+    assert.equal(spoofRes.headers.get('x-content-type-options'), 'nosniff');
+
     // Genuine name validation & Profile update with Gender
     assert.equal(validateDisplayName('Aarav Sharma').ok, true);
     assert.equal(validateDisplayName('Priya').ok, true);
@@ -280,14 +292,14 @@ test('Country filter is free while Gender filter charges coins, and translator w
 
     const badProfile = await fetch(`${baseUrl}/api/users/${auth1.user.id}/profile`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-session-token': token },
       body: JSON.stringify({ nickname: 'bhenchod99', gender: 'male' }),
     });
     assert.equal(badProfile.status, 400);
 
     const goodProfile = await fetch(`${baseUrl}/api/users/${auth1.user.id}/profile`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-session-token': token },
       body: JSON.stringify({ nickname: 'Aarav', gender: 'male' }),
     });
     assert.equal(goodProfile.status, 200);
@@ -296,11 +308,17 @@ test('Country filter is free while Gender filter charges coins, and translator w
     assert.equal(gpData.user.gender, 'male');
 
     // Ad reward cooldown prevents unlimited coin clicking
-    const ad1 = await fetch(`${baseUrl}/api/users/${auth1.user.id}/ad-reward`, { method: 'POST' });
+    const ad1 = await fetch(`${baseUrl}/api/users/${auth1.user.id}/ad-reward`, {
+      method: 'POST',
+      headers: { 'x-session-token': token },
+    });
     const ad1Data = await ad1.json();
     assert.equal(ad1Data.claimed, true);
 
-    const ad2 = await fetch(`${baseUrl}/api/users/${auth1.user.id}/ad-reward`, { method: 'POST' });
+    const ad2 = await fetch(`${baseUrl}/api/users/${auth1.user.id}/ad-reward`, {
+      method: 'POST',
+      headers: { 'x-session-token': token },
+    });
     const ad2Data = await ad2.json();
     assert.equal(ad2Data.claimed, false);
     assert.equal(ad2Data.reason, 'COOLDOWN');
@@ -308,13 +326,14 @@ test('Country filter is free while Gender filter charges coins, and translator w
     // Unverified coin pack purchase & Pro preview blocked (402)
     const buyRes = await fetch(`${baseUrl}/api/users/${auth1.user.id}/purchase-coins`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-session-token': token },
       body: JSON.stringify({ packId: 'whale' }),
     });
     assert.equal(buyRes.status, 402);
 
     const proRes = await fetch(`${baseUrl}/api/users/${auth1.user.id}/activate-pro`, {
       method: 'POST',
+      headers: { 'x-session-token': token },
     });
     assert.equal(proRes.status, 402);
   } finally {

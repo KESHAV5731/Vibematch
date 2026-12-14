@@ -19,7 +19,14 @@ import {
 import Navbar from './components/Navbar';
 import PolicyModal from './components/PolicyModal';
 import { useWebRTC } from './hooks/useWebRTC';
-import { apiFetch, getSavedUserId, saveUserId } from './utils/api';
+import {
+  apiFetch,
+  clearSavedSession,
+  getSavedSessionToken,
+  getSavedUserId,
+  saveSessionToken,
+  saveUserId,
+} from './utils/api';
 
 export default function App() {
   const [socket, setSocket] = useState(null);
@@ -107,26 +114,39 @@ export default function App() {
 
     s.on('connect', () => {
       const savedId = getSavedUserId();
+      const savedToken = getSavedSessionToken();
       const urlParams = new URLSearchParams(window.location.search);
       const refCode = urlParams.get('ref') || '';
 
-      s.emit('auth:hello', { userId: savedId || undefined, referralCode: refCode }, (res) => {
-        if (res?.ok && res.user) {
-          saveUserId(res.user.id);
-          setUser(res.user);
-          if (res.stats) setStats(res.stats);
-          if (res.referralApplied) {
-            showToast('Referral bonus unlocked! +50 Welcome Coins added!', 'success');
+      const authenticate = (uid, tok) => {
+        s.emit(
+          'auth:hello',
+          { userId: uid || undefined, authToken: tok || undefined, referralCode: refCode },
+          (res) => {
+            if (res?.ok && res.user) {
+              saveUserId(res.user.id);
+              if (res.authToken) saveSessionToken(res.authToken);
+              setUser(res.user);
+              if (res.stats) setStats(res.stats);
+              if (res.referralApplied) {
+                showToast('Referral bonus unlocked! +50 Welcome Coins added!', 'success');
+              }
+              if (refCode) {
+                window.history.replaceState({}, '', window.location.pathname);
+              }
+              refreshFriends(res.user.id);
+              refreshRooms(res.user.id);
+            } else if (res?.error === 'INVALID_SESSION_TOKEN' && uid) {
+              clearSavedSession();
+              authenticate('', '');
+            } else if (res?.error) {
+              showToast(res.error, 'error');
+            }
           }
-          if (refCode) {
-            window.history.replaceState({}, '', window.location.pathname);
-          }
-          refreshFriends(res.user.id);
-          refreshRooms(res.user.id);
-        } else if (res?.error) {
-          showToast(res.error, 'error');
-        }
-      });
+        );
+      };
+
+      authenticate(savedId, savedToken);
     });
 
     s.on('user:updated', (nextUser) => {

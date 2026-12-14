@@ -1,4 +1,5 @@
 const USER_ID_KEY = 'vibematch_user_id';
+const SESSION_TOKEN_KEY = 'vibematch_session_token';
 
 export function getSavedUserId() {
   return localStorage.getItem(USER_ID_KEY) || '';
@@ -8,9 +9,27 @@ export function saveUserId(id) {
   if (id) localStorage.setItem(USER_ID_KEY, id);
 }
 
+export function getSavedSessionToken() {
+  return localStorage.getItem(SESSION_TOKEN_KEY) || '';
+}
+
+export function saveSessionToken(token) {
+  if (token) localStorage.setItem(SESSION_TOKEN_KEY, token);
+}
+
+export function clearSavedSession() {
+  localStorage.removeItem(USER_ID_KEY);
+  localStorage.removeItem(SESSION_TOKEN_KEY);
+}
+
 export async function apiFetch(url, options = {}) {
+  const token = getSavedSessionToken();
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { 'x-session-token': token } : {}),
+      ...(options.headers || {}),
+    },
     ...options,
   });
   const data = await res.json().catch(() => ({}));

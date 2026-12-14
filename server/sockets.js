@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ECONOMY_COSTS, ICEBREAKERS } from './catalog.js';
+import { createSocketRateChecker } from './security.js';
 
 export function registerSocketHandlers(io, store, matchmaker) {
   const userSockets = new Map(); // userId -> Set<socketId>
@@ -7,6 +8,7 @@ export function registerSocketHandlers(io, store, matchmaker) {
   const recentSkips = new Map(); // userId -> Set<partnerUserId>
   const roomMembers = new Map(); // roomId -> Set<socketId>
   const roomMediaState = new Map(); // roomId -> latest media sync state
+  const rateChecker = createSocketRateChecker();
 
   function getRoomCounts() {
     const counts = {};
@@ -57,7 +59,11 @@ export function registerSocketHandlers(io, store, matchmaker) {
     socket.on('auth:hello', async (payload = {}, ack) => {
       try {
         const existed = Boolean(payload.userId && (await store.getUser(payload.userId)));
-        const user = await store.ensureUser(payload.userId, payload);
+        const { user, authToken } = await store.authenticateUser(
+          payload.userId,
+          payload.authToken,
+          payload
+        );
         if (user.isBanned) {
           ack?.({ ok: false, error: 'Account restricted due to community reports.' });
           return;
@@ -82,6 +88,7 @@ export function registerSocketHandlers(io, store, matchmaker) {
         ack?.({
           ok: true,
           user,
+          authToken,
           referralApplied,
           stats: {
             onlineUsers: io.engine.clientsCount,
@@ -96,6 +103,10 @@ export function registerSocketHandlers(io, store, matchmaker) {
     });
 
     socket.on('queue:join', async (payload = {}, ack) => {
+      if (!rateChecker.allow(socket.id, 'queue', 12, 30_000)) {
+        ack?.({ ok: false, error: 'Searching too fast — please wait a few seconds.' });
+        return;
+      }
       const userId = socketUsers.get(socket.id);
       if (!userId) {
         ack?.({ ok: false, error: 'Not authenticated' });
@@ -231,6 +242,7 @@ export function registerSocketHandlers(io, store, matchmaker) {
     });
 
     socket.on('chat:message', async ({ text } = {}) => {
+      if (!rateChecker.allow(socket.id, 'chat', 15, 10_000)) return;
       const userId = socketUsers.get(socket.id);
       const pair = matchmaker.getPair(socket.id);
       const clean = sanitizeText(text);
@@ -253,6 +265,7 @@ export function registerSocketHandlers(io, store, matchmaker) {
     });
 
     socket.on('chat:icebreaker', () => {
+      if (!rateChecker.allow(socket.id, 'icebreaker', 5, 15_000)) return;
       const pair = matchmaker.getPair(socket.id);
       if (!pair) return;
       const pick = ICEBREAKERS[Math.floor(Math.random() * ICEBREAKERS.length)];
@@ -491,6 +504,7 @@ export function registerSocketHandlers(io, store, matchmaker) {
     });
 
     socket.on('room:message', async ({ roomId, text } = {}) => {
+      if (!rateChecker.allow(socket.id, 'room_chat', 15, 10_000)) return;
       const userId = socketUsers.get(socket.id);
       const clean = sanitizeText(text);
       if (!userId || !roomId || !clean) return;
@@ -524,6 +538,10 @@ export function registerSocketHandlers(io, store, matchmaker) {
 
     // Direct messages between mutual Friends
     socket.on('dm:send', async ({ toId, text } = {}, ack) => {
+      if (!rateChecker.allow(socket.id, 'dm', 15, 10_000)) {
+        ack?.({ ok: false, error: 'Too many messages. Slow down.' });
+        return;
+      }
       const userId = socketUsers.get(socket.id);
       const clean = sanitizeText(text);
       if (!userId || !toId || !clean) {
@@ -537,6 +555,7 @@ export function registerSocketHandlers(io, store, matchmaker) {
     });
 
     socket.on('disconnect', () => {
+      rateChecker.clearSocket(socket.id);
       matchmaker.removeFromQueue(socket.id);
       const pair = matchmaker.leavePair(socket.id);
       if (pair) {
