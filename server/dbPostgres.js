@@ -878,6 +878,30 @@ export class PostgresStore {
     return { id, userId, rating: cleanRating, category: cleanCat, message: cleanMsg, createdAt: now };
   }
 
+  async deleteUserData(userId) {
+    if (!userId) return { deleted: false };
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('DELETE FROM direct_messages WHERE from_id = $1 OR to_id = $1', [userId]);
+      await client.query('DELETE FROM friends WHERE user_id = $1 OR friend_id = $1', [userId]);
+      await client.query('DELETE FROM blocks WHERE blocker_id = $1 OR blocked_id = $1', [userId]);
+      await client.query('DELETE FROM room_access WHERE user_id = $1', [userId]);
+      await client.query('DELETE FROM transactions WHERE user_id = $1', [userId]);
+      await client.query('DELETE FROM referrals WHERE referrer_id = $1 OR referred_id = $1', [userId]);
+      await client.query('DELETE FROM feedbacks WHERE user_id = $1', [userId]);
+      await client.query('DELETE FROM reports WHERE reporter_id = $1', [userId]);
+      await client.query('DELETE FROM users WHERE id = $1', [userId]);
+      await client.query('COMMIT');
+      return { deleted: true };
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
   #generateReferralCode() {
     return `VIBE${randomUUID().replace(/-/g, '').slice(0, 5).toUpperCase()}`;
   }

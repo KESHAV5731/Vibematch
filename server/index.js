@@ -258,6 +258,16 @@ export async function createApp({ dbPath, databaseUrl } = {}) {
     res.json({ messages });
   });
 
+  app.delete('/api/users/:id', async (req, res) => {
+    try {
+      if (!(await requireSession(req, res, req.params.id))) return;
+      const result = await store.deleteUserData(req.params.id);
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
   app.post('/api/feedback', strictLimiter, async (req, res) => {
     try {
       const feedback = await store.submitFeedback(req.body || {});

@@ -5,6 +5,7 @@ import ChatStage from './components/ChatStage';
 import Footer from './components/Footer';
 import FriendsView from './components/FriendsView';
 import GroupsView from './components/GroupsView';
+import InfoModal from './components/InfoModal';
 import MatchLobby from './components/MatchLobby';
 import {
   CreateGroupModal,
@@ -42,6 +43,9 @@ export default function App() {
   const [wantGender, setWantGender] = useState('any');
   const [wantRegion, setWantRegion] = useState('Global');
   const [useBoost, setUseBoost] = useState(false);
+  const [anonymousMode, setAnonymousMode] = useState(
+    () => localStorage.getItem('vibematch_anonymous_v1') === 'true'
+  );
   const [isSearching, setIsSearching] = useState(false);
   const [myLang, setMyLang] = useState(() => localStorage.getItem('vibematch_lang') || 'en');
   const [autoTranslate, setAutoTranslate] = useState(true);
@@ -74,10 +78,15 @@ export default function App() {
     () => localStorage.getItem('vibematch_name_set_v1') === 'true'
   );
   const [showPolicy, setShowPolicy] = useState(false);
+  const [infoSection, setInfoSection] = useState(null);
+  const [analyticsConsent, setAnalyticsConsent] = useState(
+    () => localStorage.getItem('vibematch_analytics_consent') || ''
+  );
   const [modal, setModal] = useState(null); // wallet | pro | profile | createGroup | report | referral | feedback | nameSetup
   const [transactions, setTransactions] = useState([]);
   const [referralStats, setReferralStats] = useState(null);
   const pendingActionRef = useRef(null);
+  const lastBackAttemptRef = useRef(0);
 
   const toastTimerRef = useRef(null);
   const showToast = useCallback((text, tone = 'info') => {
@@ -287,12 +296,34 @@ export default function App() {
   }, [refreshFriends, refreshRooms, showToast]);
 
   // Actions
-  const startMatchNow = () => {
+  const handleToggleAnonymousMode = useCallback((nextVal) => {
+    const val = Boolean(nextVal);
+    setAnonymousMode(val);
+    localStorage.setItem('vibematch_anonymous_v1', String(val));
+  }, []);
+
+  const handleSetAnalyticsConsent = useCallback((choice) => {
+    setAnalyticsConsent(choice);
+    localStorage.setItem('vibematch_analytics_consent', choice);
+  }, []);
+
+  const startMatchNow = (overrides = {}) => {
     if (!socket) return;
+    const targetMode = overrides.modeOverride || mode;
+    const targetRegion = overrides.regionOverride || wantRegion;
+    const targetAnon =
+      typeof overrides.anonymousOverride === 'boolean' ? overrides.anonymousOverride : anonymousMode;
     setIsSearching(true);
     socket.emit(
       'queue:join',
-      { mode, interests, wantGender, wantRegion, useBoost },
+      {
+        mode: targetMode,
+        interests,
+        wantGender,
+        wantRegion: targetRegion,
+        useBoost,
+        anonymous: targetAnon,
+      },
       (res) => {
         if (!res?.ok) {
           setIsSearching(false);
@@ -302,13 +333,26 @@ export default function App() {
     );
   };
 
-  const handleStartMatch = () => {
+  const handleStartMatch = (overrides = {}) => {
     if (!nameVerified && (!user?.nickname || /^Vibe_\d+$/.test(user.nickname))) {
-      pendingActionRef.current = { type: 'match' };
+      pendingActionRef.current = { type: 'match', overrides };
       setModal('nameSetup');
       return;
     }
-    startMatchNow();
+    startMatchNow(overrides);
+  };
+
+  const handleStartQuickChat = (opts = {}) => {
+    if (opts.mode) setMode(opts.mode);
+    if (opts.region) setWantRegion(opts.region);
+    if (typeof opts.anonymous === 'boolean') handleToggleAnonymousMode(opts.anonymous);
+    setActiveTab('match');
+    if (match) return;
+    handleStartMatch({
+      modeOverride: opts.mode,
+      regionOverride: opts.region,
+      anonymousOverride: opts.anonymous,
+    });
   };
 
   const handleCancelMatch = () => {
@@ -528,10 +572,38 @@ export default function App() {
     const pending = pendingActionRef.current;
     pendingActionRef.current = null;
     if (pending?.type === 'match') {
-      startMatchNow();
+      startMatchNow(pending.overrides || {});
     } else if (pending?.type === 'room') {
       joinRoomNow(pending.room, pending.passcode);
     }
+  };
+
+  const handleDeleteMyData = async () => {
+    if (user?.id) {
+      await apiFetch(`/api/users/${user.id}`, { method: 'DELETE' }).catch(() => {});
+    }
+    clearSavedSession();
+    localStorage.removeItem('vibematch_name_set_v1');
+    localStorage.removeItem('vibematch_age_verified_v1');
+    localStorage.removeItem('vibematch_anonymous_v1');
+    setMatch(null);
+    setActiveRoom(null);
+    setActiveFriend(null);
+    setFriends([]);
+    setInfoSection(null);
+    setModal(null);
+    showToast('All your data was erased. Reloading fresh session...', 'success');
+    setTimeout(() => window.location.reload(), 900);
+  };
+
+  const handleApplyQuizResult = (pick) => {
+    if (Array.isArray(pick.tags) && pick.tags.length > 0) {
+      setInterests(pick.tags);
+    }
+    if (pick.mode) setMode(pick.mode);
+    if (typeof pick.anonymous === 'boolean') handleToggleAnonymousMode(pick.anonymous);
+    setActiveTab('match');
+    showToast('Vibe Quiz matched! Your interests and chat mode are ready.', 'success');
   };
 
   // Groups Actions
@@ -623,8 +695,121 @@ export default function App() {
     }
   };
 
+  // Keep mobile Back button inside the app instead of exiting on a single press
+  const backStateRef = useRef({});
+  backStateRef.current = {
+    showPolicy,
+    infoSection,
+    modal,
+    activeRoom,
+    activeFriend,
+    isSearching,
+    match,
+    activeTab,
+    handleLeaveRoom,
+    handleCancelMatch,
+    handleEndChat,
+  };
+
+  useEffect(() => {
+    const pushGuard = () => {
+      try {
+        if (!window.history.state?.vibematchGuard) {
+          window.history.pushState({ vibematchGuard: true }, '');
+        }
+      } catch {
+        // Ignore history restrictions
+      }
+    };
+
+    pushGuard();
+    const armOnGesture = () => pushGuard();
+    window.addEventListener('pointerdown', armOnGesture, { once: true, passive: true });
+    window.addEventListener('keydown', armOnGesture, { once: true, passive: true });
+
+    const onPopState = () => {
+      const s = backStateRef.current;
+      if (s.showPolicy) {
+        setShowPolicy(false);
+        window.history.pushState({ vibematchGuard: true }, '');
+        return;
+      }
+      if (s.infoSection) {
+        setInfoSection(null);
+        window.history.pushState({ vibematchGuard: true }, '');
+        return;
+      }
+      if (s.modal) {
+        pendingActionRef.current = null;
+        setModal(null);
+        window.history.pushState({ vibematchGuard: true }, '');
+        return;
+      }
+      if (s.activeRoom) {
+        s.handleLeaveRoom();
+        window.history.pushState({ vibematchGuard: true }, '');
+        return;
+      }
+      if (s.activeFriend) {
+        setActiveFriend(null);
+        window.history.pushState({ vibematchGuard: true }, '');
+        return;
+      }
+      if (s.isSearching) {
+        s.handleCancelMatch();
+        window.history.pushState({ vibematchGuard: true }, '');
+        return;
+      }
+      if (s.match) {
+        s.handleEndChat();
+        showToast('Chat ended — back to Lobby', 'info');
+        window.history.pushState({ vibematchGuard: true }, '');
+        return;
+      }
+      if (s.activeTab !== 'match') {
+        setActiveTab('match');
+        window.history.pushState({ vibematchGuard: true }, '');
+        return;
+      }
+
+      const now = Date.now();
+      if (now - lastBackAttemptRef.current < 2600) {
+        return;
+      }
+      lastBackAttemptRef.current = now;
+      window.history.pushState({ vibematchGuard: true }, '');
+      showToast('Press Back again to exit VibeMatch', 'info');
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('pointerdown', armOnGesture);
+      window.removeEventListener('keydown', armOnGesture);
+      window.removeEventListener('popstate', onPopState);
+    };
+  }, [showToast]);
+
+  useEffect(() => {
+    const hasLayer =
+      showPolicy ||
+      Boolean(infoSection) ||
+      Boolean(modal) ||
+      Boolean(activeRoom) ||
+      Boolean(activeFriend) ||
+      isSearching ||
+      Boolean(match) ||
+      activeTab !== 'match';
+    if (hasLayer && !window.history.state?.vibematchGuard) {
+      try {
+        window.history.pushState({ vibematchGuard: true }, '');
+      } catch {
+        // Ignore
+      }
+    }
+  }, [showPolicy, infoSection, modal, activeRoom, activeFriend, isSearching, match, activeTab]);
+
   return (
-    <div className="relative min-h-screen pb-24 sm:pb-10">
+    <div className="relative min-h-screen w-full max-w-full overflow-x-clip pb-28 sm:pb-10">
       {/* Subtle Animated Ambient Glow Orbs */}
       <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
         <div className="animate-float-slow absolute -left-24 top-20 h-72 w-72 rounded-full bg-violet-600/15 blur-3xl" />
@@ -637,11 +822,20 @@ export default function App() {
         user={user}
         stats={stats}
         activeTab={activeTab}
+        isInChat={Boolean(match)}
         onTabChange={(tab) => {
           setActiveTab(tab);
           if (tab === 'friends' && user?.id) refreshFriends(user.id);
           if (tab === 'groups' && user?.id) refreshRooms(user.id);
         }}
+        onQuickChat={() => {
+          if (match) {
+            setActiveTab('match');
+          } else {
+            handleStartQuickChat({ anonymous: true });
+          }
+        }}
+        onOpenExplore={() => setInfoSection('exploreHub')}
         friendsCount={friends.length}
         onOpenWallet={openWallet}
         onOpenReferral={openReferral}
@@ -658,6 +852,7 @@ export default function App() {
               match={match}
               messages={messages}
               partnerTyping={partnerTyping}
+              anonymousMode={anonymousMode}
               gifts={catalog.gifts || []}
               vibeStations={catalog.vibeStations || []}
               languages={catalog.languages || []}
@@ -714,9 +909,17 @@ export default function App() {
               setWantRegion={setWantRegion}
               useBoost={useBoost}
               setUseBoost={setUseBoost}
-              onStartMatch={handleStartMatch}
+              anonymousMode={anonymousMode}
+              setAnonymousMode={handleToggleAnonymousMode}
+              friendsCount={friends.length}
+              onStartMatch={() => handleStartMatch()}
               onCancelMatch={handleCancelMatch}
               onOpenGroups={() => setActiveTab('groups')}
+              onOpenFriends={() => {
+                setActiveTab('friends');
+                if (user?.id) refreshFriends(user.id);
+              }}
+              onOpenInfo={(sec) => setInfoSection(sec)}
               onOpenPro={() => setModal('pro')}
               onOpenReferral={openReferral}
               onOpenPolicy={() => setShowPolicy(true)}
@@ -787,6 +990,8 @@ export default function App() {
           user={user}
           avatars={catalog.avatars || []}
           regions={catalog.regions || []}
+          anonymousMode={anonymousMode}
+          onToggleAnonymousMode={handleToggleAnonymousMode}
           onClose={() => setModal(null)}
           onSave={handleSaveProfile}
         />
@@ -797,6 +1002,8 @@ export default function App() {
           user={user}
           avatars={catalog.avatars || []}
           regions={catalog.regions || []}
+          anonymousMode={anonymousMode}
+          onToggleAnonymousMode={handleToggleAnonymousMode}
           onClose={() => {
             pendingActionRef.current = null;
             setModal(null);
@@ -838,13 +1045,70 @@ export default function App() {
         <Footer
           onNavigate={(tab) => {
             setActiveTab(tab);
+            if (tab === 'friends' && user?.id) refreshFriends(user.id);
+            if (tab === 'groups' && user?.id) refreshRooms(user.id);
             window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onStartQuickChat={handleStartQuickChat}
+          onOpenInfo={(sec) => setInfoSection(sec)}
+          onOpenPolicy={() => setShowPolicy(true)}
+          onOpenFeedback={() => setModal('feedback')}
+        />
+      )}
+
+      {infoSection && (
+        <InfoModal
+          section={infoSection}
+          analyticsConsent={analyticsConsent}
+          onSetAnalyticsConsent={handleSetAnalyticsConsent}
+          onDeleteMyData={handleDeleteMyData}
+          onStartQuickChat={handleStartQuickChat}
+          onNavigate={(target) => {
+            if (target.startsWith('info:')) {
+              setInfoSection(target.slice(5));
+            } else {
+              setInfoSection(null);
+              setActiveTab(target);
+              if (target === 'friends' && user?.id) refreshFriends(user.id);
+              if (target === 'groups' && user?.id) refreshRooms(user.id);
+            }
           }}
           onOpenPolicy={() => setShowPolicy(true)}
           onOpenFeedback={() => setModal('feedback')}
-          onOpenReferral={openReferral}
-          onOpenPro={() => setModal('pro')}
+          onApplyQuizResult={handleApplyQuizResult}
+          onClose={() => setInfoSection(null)}
         />
+      )}
+
+      {!analyticsConsent && ageVerified && !match && !modal && !infoSection && (
+        <div className="fixed inset-x-3 bottom-20 z-30 mx-auto flex max-w-xl items-center justify-between gap-2 rounded-2xl border border-white/15 bg-[#0e101c]/95 px-3.5 py-2.5 text-[11px] text-slate-300 shadow-2xl backdrop-blur-xl sm:bottom-4 sm:text-xs">
+          <p className="min-w-0 leading-snug">
+            Allow visit analytics to improve VibeMatch? It never reads your chats.{' '}
+            <button
+              type="button"
+              onClick={() => setInfoSection('cookies')}
+              className="font-semibold text-cyan-300 underline decoration-cyan-400/30 underline-offset-2"
+            >
+              Details
+            </button>
+          </p>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleSetAnalyticsConsent('deny')}
+              className="rounded-full border border-white/20 px-3 py-1 text-[11px] font-bold text-slate-200 hover:bg-white/10"
+            >
+              No
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSetAnalyticsConsent('allow')}
+              className="rounded-full bg-white px-3.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-slate-200"
+            >
+              Allow
+            </button>
+          </div>
+        </div>
       )}
 
       {!ageVerified && (
@@ -861,7 +1125,7 @@ export default function App() {
 
       {/* Toast Notification */}
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 max-w-sm rounded-2xl border border-white/15 bg-[#121222]/95 px-4 py-3 text-xs font-semibold text-white shadow-2xl backdrop-blur-xl">
+        <div className="fixed bottom-20 left-3 right-3 z-50 mx-auto max-w-sm rounded-2xl border border-white/15 bg-[#121222]/95 px-4 py-3 text-xs font-semibold text-white shadow-2xl backdrop-blur-xl sm:bottom-5 sm:left-auto sm:right-5">
           <span
             className={`mr-2 inline-block h-2 w-2 rounded-full ${
               toast.tone === 'error'

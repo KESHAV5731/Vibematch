@@ -28,6 +28,7 @@ export default function ChatStage({
   match,
   messages,
   partnerTyping,
+  anonymousMode = false,
   gifts = [],
   vibeStations = [],
   languages = [],
@@ -160,18 +161,23 @@ export default function ChatStage({
   const showMediaStage = match?.mode === 'video' || match?.mode === 'voice';
 
   return (
-    <div className="mx-auto max-w-7xl px-3 py-4 sm:px-4">
+    <div className="mx-auto w-full max-w-7xl overflow-x-clip px-3 py-4 sm:px-4">
       {/* Top Partner Status Bar */}
       <div className="glass-card mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3">
-        <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500/30 to-fuchsia-500/30 text-2xl">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500/30 to-fuchsia-500/30 text-2xl">
             {match?.partner?.avatar || '⚡'}
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="font-display text-sm font-bold text-white sm:text-base">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <h2 className="truncate font-display text-sm font-bold text-white sm:text-base">
                 {match?.partner?.nickname || 'Stranger'}
               </h2>
+              {anonymousMode && (
+                <span className="rounded-full border border-cyan-400/30 bg-cyan-500/15 px-2 py-0.5 text-[10px] font-bold text-cyan-200">
+                  🎭 You: Anonymous
+                </span>
+              )}
               {match?.partner?.isPro && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-fuchsia-500/20 px-2 py-0.5 text-[10px] font-bold text-fuchsia-200">
                   <Crown className="h-3 w-3" /> PRO
@@ -254,7 +260,7 @@ export default function ChatStage({
                 </button>
 
                 {showGiftMenu && (
-                  <div className="glass-panel absolute right-0 top-12 z-30 w-64 rounded-2xl p-3 shadow-2xl">
+                  <div className="glass-panel absolute right-0 top-12 z-30 w-64 max-w-[calc(100vw-2rem)] rounded-2xl p-3 shadow-2xl">
                     <p className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
                       Send Virtual Gift
                     </p>
@@ -351,7 +357,7 @@ export default function ChatStage({
       <div className="grid gap-4 lg:grid-cols-12">
         {/* Left: Video/Voice Stage + Vibe Sync Theatre */}
         {(showMediaStage || vibeSyncState === 'active') && (
-          <div className="space-y-4 lg:col-span-7">
+          <div className="min-w-0 space-y-4 lg:col-span-7">
             {showMediaStage && (
               <div className="glass-card relative overflow-hidden rounded-2xl bg-black/70">
                 <div className="relative aspect-video w-full">
@@ -484,7 +490,7 @@ export default function ChatStage({
 
         {/* Right (or Full): Chat & Icebreakers Panel */}
         <div
-          className={`glass-card relative flex h-[540px] flex-col overflow-hidden rounded-2xl ${
+          className={`glass-card relative flex h-[540px] min-w-0 flex-col overflow-hidden rounded-2xl ${
             showMediaStage || vibeSyncState === 'active' ? 'lg:col-span-5' : 'lg:col-span-12'
           }`}
         >
@@ -588,7 +594,7 @@ export default function ChatStage({
               return (
                 <div key={msg.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
                   <div
-                    className={`max-w-[82%] rounded-2xl px-3.5 py-2 text-xs leading-relaxed sm:text-sm ${
+                    className={`max-w-[82%] break-words [overflow-wrap:anywhere] rounded-2xl px-3.5 py-2 text-xs leading-relaxed sm:text-sm ${
                       mine
                         ? 'rounded-br-sm bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white'
                         : 'rounded-bl-sm border border-white/10 bg-white/[0.06] text-slate-100'
@@ -698,7 +704,7 @@ export default function ChatStage({
                 value={text}
                 onChange={(e) => handleInputChange(e.target.value)}
                 placeholder="Type in any language..."
-                className="min-w-[140px] flex-1 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-violet-400 focus:outline-none sm:text-sm"
+                className="min-w-0 flex-1 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-violet-400 focus:outline-none sm:text-sm"
               />
 
               <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] px-2 py-1">

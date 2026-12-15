@@ -75,7 +75,7 @@ export default function GroupsView({
   if (activeRoom) {
     const liveCount = roomCounts[activeRoom.id] || 1;
     return (
-      <div className="mx-auto max-w-6xl px-4 py-5">
+      <div className="mx-auto w-full max-w-6xl overflow-x-clip px-3 py-5 sm:px-4">
         <div className="glass-card mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl px-4 py-3">
           <div className="flex items-center gap-3">
             <button
@@ -112,7 +112,7 @@ export default function GroupsView({
 
         <div className="grid gap-4 lg:grid-cols-12">
           {showGroupMedia && (
-            <div className="lg:col-span-6">
+            <div className="min-w-0 lg:col-span-6">
               <VibeSyncPanel
                 stations={vibeStations}
                 syncState={roomMediaState}
@@ -124,7 +124,7 @@ export default function GroupsView({
           )}
 
           <div
-            className={`glass-card flex h-[540px] flex-col overflow-hidden rounded-2xl ${
+            className={`glass-card flex h-[540px] min-w-0 flex-col overflow-hidden rounded-2xl ${
               showGroupMedia ? 'lg:col-span-6' : 'lg:col-span-12'
             }`}
           >
@@ -171,7 +171,7 @@ export default function GroupsView({
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 placeholder="Share notes, thoughts, or discuss with the group..."
-                className="flex-1 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-violet-400 focus:outline-none sm:text-sm"
+                className="min-w-0 flex-1 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-xs text-white placeholder:text-slate-500 focus:border-violet-400 focus:outline-none sm:text-sm"
               />
               <button
                 type="submit"
@@ -188,7 +188,7 @@ export default function GroupsView({
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6">
+    <div className="mx-auto w-full max-w-6xl overflow-x-clip px-3 py-6 sm:px-4">
       {/* Header */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div>

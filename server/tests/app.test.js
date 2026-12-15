@@ -336,8 +336,71 @@ test('Country filter is free while Gender filter charges coins, and translator w
       headers: { 'x-session-token': token },
     });
     assert.equal(proRes.status, 402);
+
+    // Delete My Data requires valid session token and removes user data cleanly
+    const unauthDel = await fetch(`${baseUrl}/api/users/${auth1.user.id}`, {
+      method: 'DELETE',
+    });
+    assert.equal(unauthDel.status, 401);
+
+    const authDel = await fetch(`${baseUrl}/api/users/${auth1.user.id}`, {
+      method: 'DELETE',
+      headers: { 'x-session-token': token },
+    });
+    assert.equal(authDel.status, 200);
+    const delJson = await authDel.json();
+    assert.equal(delJson.deleted, true);
+    assert.equal(store.getUser(auth1.user.id), null);
   } finally {
     c1.disconnect();
+    store.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('Anonymous Mode masks user display identity in 1-on-1 stranger chats', async () => {
+  const { server, store } = await createApp({ dbPath: ':memory:', databaseUrl: '' });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const s1 = Client(baseUrl, { transports: ['websocket'] });
+  const s2 = Client(baseUrl, { transports: ['websocket'] });
+
+  const emitAck = (sock, event, payload) =>
+    new Promise((resolve) => sock.emit(event, payload, resolve));
+  const waitFor = (sock, event) =>
+    new Promise((resolve) => sock.once(event, resolve));
+
+  try {
+    await Promise.all([waitFor(s1, 'connect'), waitFor(s2, 'connect')]);
+    const a1 = await emitAck(s1, 'auth:hello', { nickname: 'SecretRohan', region: 'India' });
+    await emitAck(s2, 'auth:hello', { nickname: 'Meera', region: 'India' });
+
+    const matchP2 = waitFor(s2, 'match:found');
+    await emitAck(s1, 'queue:join', {
+      mode: 'text',
+      interests: ['coding'],
+      anonymous: true,
+    });
+    await emitAck(s2, 'queue:join', {
+      mode: 'text',
+      interests: ['coding'],
+      anonymous: false,
+    });
+
+    const m2 = await matchP2;
+    assert.ok(m2.partner.nickname.startsWith('Anonymous #'));
+    assert.notEqual(m2.partner.nickname, 'SecretRohan');
+    assert.equal(m2.partner.avatar, '🎭');
+    assert.equal(m2.partner.id, a1.user.id);
+
+    const msgP2 = waitFor(s2, 'chat:message');
+    s1.emit('chat:message', { text: 'Guess who!' });
+    const msg = await msgP2;
+    assert.ok(msg.senderName.startsWith('Anonymous #'));
+  } finally {
+    s1.disconnect();
+    s2.disconnect();
     store.close();
     await new Promise((resolve) => server.close(resolve));
   }

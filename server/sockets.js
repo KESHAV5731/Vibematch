@@ -8,7 +8,17 @@ export function registerSocketHandlers(io, store, matchmaker) {
   const recentSkips = new Map(); // userId -> Set<partnerUserId>
   const roomMembers = new Map(); // roomId -> Set<socketId>
   const roomMediaState = new Map(); // roomId -> latest media sync state
+  const socketAliases = new Map(); // socketId -> { nickname, avatar } when Anonymous Mode is active
   const rateChecker = createSocketRateChecker();
+
+  function getMatchIdentity(socketId, user) {
+    const alias = socketAliases.get(socketId);
+    if (alias) return alias;
+    return {
+      nickname: user?.nickname || 'Stranger',
+      avatar: user?.avatar || '⚡',
+    };
+  }
 
   function getRoomCounts() {
     const counts = {};
@@ -156,14 +166,24 @@ export function registerSocketHandlers(io, store, matchmaker) {
 
       emitToUser(freshUser.id, 'user:updated', freshUser);
 
+      if (payload.anonymous) {
+        socketAliases.set(socket.id, {
+          nickname: `Anonymous #${freshUser.id.slice(-4).toUpperCase()}`,
+          avatar: '🎭',
+        });
+      } else {
+        socketAliases.delete(socket.id);
+      }
+
+      const matchIdentity = getMatchIdentity(socket.id, freshUser);
       const avoidSet = new Set(recentSkips.get(freshUser.id) || []);
       const persistentBlocks = await store.getBlockedIds(freshUser.id);
       for (const bId of persistentBlocks) avoidSet.add(bId);
       const result = matchmaker.enqueue({
         socketId: socket.id,
         userId: freshUser.id,
-        nickname: freshUser.nickname,
-        avatar: freshUser.avatar,
+        nickname: matchIdentity.nickname,
+        avatar: matchIdentity.avatar,
         mode: payload.mode || 'text',
         interests: Array.isArray(payload.interests) ? payload.interests : [],
         gender: freshUser.gender,
@@ -215,11 +235,13 @@ export function registerSocketHandlers(io, store, matchmaker) {
     });
 
     socket.on('queue:leave', () => {
+      socketAliases.delete(socket.id);
       matchmaker.removeFromQueue(socket.id);
       broadcastPresence();
     });
 
     socket.on('match:skip', (payload = {}) => {
+      socketAliases.delete(socket.id);
       const userId = socketUsers.get(socket.id);
       const pair = matchmaker.leavePair(socket.id);
       if (pair) {
@@ -249,10 +271,11 @@ export function registerSocketHandlers(io, store, matchmaker) {
       if (!userId || !pair || !clean) return;
 
       const user = await store.getUser(userId);
+      const identity = getMatchIdentity(socket.id, user);
       io.to(pair.roomId).emit('chat:message', {
         id: randomUUID(),
         senderId: userId,
-        senderName: user?.nickname || 'Stranger',
+        senderName: identity.nickname,
         text: clean,
         createdAt: Date.now(),
       });
@@ -291,10 +314,11 @@ export function registerSocketHandlers(io, store, matchmaker) {
           emitToUser(result.recipient.id, 'user:updated', result.recipient);
         }
 
+        const senderIdentity = getMatchIdentity(socket.id, result.sender);
         io.to(pair.roomId).emit('chat:gift', {
           id: randomUUID(),
           senderId: userId,
-          senderName: result.sender.nickname,
+          senderName: senderIdentity.nickname,
           recipientId: pair.partner.userId,
           gift: result.gift,
           creatorShare: result.creatorShare,
@@ -330,8 +354,9 @@ export function registerSocketHandlers(io, store, matchmaker) {
         });
       } else {
         const u = await store.getUser(userId);
+        const identity = getMatchIdentity(socket.id, u);
         io.to(pair.partnerSocketId).emit('match:keep_request', {
-          fromName: u?.nickname || 'Stranger',
+          fromName: identity.nickname,
         });
       }
       ack?.({ ok: true, mutual: pair.keepUserIds.has(partnerId) });
@@ -357,8 +382,9 @@ export function registerSocketHandlers(io, store, matchmaker) {
         });
       } else {
         const u = await store.getUser(userId);
+        const identity = getMatchIdentity(socket.id, u);
         io.to(pair.partnerSocketId).emit('vibesync:invited', {
-          fromName: u?.nickname || 'Stranger',
+          fromName: identity.nickname,
         });
       }
       ack?.({ ok: true, started: pair.vibeSyncAccepted.has(partnerId) });
@@ -380,8 +406,9 @@ export function registerSocketHandlers(io, store, matchmaker) {
       } else {
         pair.vibeSyncAccepted?.delete(pair.partner.userId);
         const u = await store.getUser(userId);
+        const identity = getMatchIdentity(socket.id, u);
         io.to(pair.partnerSocketId).emit('vibesync:declined', {
-          byName: u?.nickname || 'Stranger',
+          byName: identity.nickname,
         });
       }
     });
@@ -392,10 +419,11 @@ export function registerSocketHandlers(io, store, matchmaker) {
       if (!userId || !pair) return;
 
       const user = await store.getUser(userId);
+      const identity = getMatchIdentity(socket.id, user);
       io.to(pair.roomId).emit('vibesync:state', {
         ...payload,
         senderId: userId,
-        senderName: user?.nickname || 'Stranger',
+        senderName: identity.nickname,
         sentAt: Date.now(),
       });
     });
@@ -556,6 +584,7 @@ export function registerSocketHandlers(io, store, matchmaker) {
 
     socket.on('disconnect', () => {
       rateChecker.clearSocket(socket.id);
+      socketAliases.delete(socket.id);
       matchmaker.removeFromQueue(socket.id);
       const pair = matchmaker.leavePair(socket.id);
       if (pair) {

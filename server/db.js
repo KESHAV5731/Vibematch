@@ -838,6 +838,27 @@ export class VibeStore {
     return { id, userId, rating: cleanRating, category: cleanCat, message: cleanMsg, createdAt: now };
   }
 
+  deleteUserData(userId) {
+    if (!userId) return { deleted: false };
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db.prepare('DELETE FROM direct_messages WHERE from_id = ? OR to_id = ?').run(userId, userId);
+      this.db.prepare('DELETE FROM friends WHERE user_id = ? OR friend_id = ?').run(userId, userId);
+      this.db.prepare('DELETE FROM blocks WHERE blocker_id = ? OR blocked_id = ?').run(userId, userId);
+      this.db.prepare('DELETE FROM room_access WHERE user_id = ?').run(userId);
+      this.db.prepare('DELETE FROM transactions WHERE user_id = ?').run(userId);
+      this.db.prepare('DELETE FROM referrals WHERE referrer_id = ? OR referred_id = ?').run(userId, userId);
+      this.db.prepare('DELETE FROM feedbacks WHERE user_id = ?').run(userId);
+      this.db.prepare('DELETE FROM reports WHERE reporter_id = ?').run(userId);
+      this.db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+      this.db.exec('COMMIT');
+      return { deleted: true };
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
   #generateReferralCode() {
     return `VIBE${randomUUID().replace(/-/g, '').slice(0, 5).toUpperCase()}`;
   }

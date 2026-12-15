@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Coins, Copy, Crown, Gift, MessageSquarePlus, Share2, ShieldAlert, ShieldCheck, Sparkles, Star, UserCheck, Users, X, Zap } from 'lucide-react';
+import { Check, Coins, Copy, Crown, Gift, MessageSquarePlus, Share2, ShieldAlert, ShieldCheck, Sparkles, Star, UserCheck, Users, VenetianMask, X, Zap } from 'lucide-react';
 import { validateDisplayName } from '../utils/nameCheck';
 
 export function WalletModal({
@@ -170,7 +170,15 @@ const GENDER_OPTIONS = [
   { id: 'unspecified', label: 'Prefer not to say' },
 ];
 
-export function NameSetupModal({ user, avatars = [], regions = [], onClose, onSave }) {
+export function NameSetupModal({
+  user,
+  avatars = [],
+  regions = [],
+  anonymousMode = false,
+  onToggleAnonymousMode,
+  onClose,
+  onSave,
+}) {
   const initialName = user?.nickname && !/^Vibe_\d+$/.test(user.nickname) ? user.nickname : '';
   const [nickname, setNickname] = useState(initialName);
   const [avatar, setAvatar] = useState(user?.avatar || '⚡');
@@ -285,6 +293,33 @@ export function NameSetupModal({ user, avatars = [], regions = [], onClose, onSa
         </div>
 
         <button
+          type="button"
+          onClick={() => onToggleAnonymousMode?.(!anonymousMode)}
+          className={`flex w-full items-center justify-between gap-2 rounded-xl border p-3 text-left text-xs transition ${
+            anonymousMode
+              ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-100'
+              : 'border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.06]'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            <VenetianMask className="h-4 w-4 shrink-0 text-cyan-300" />
+            <div>
+              <p className="font-bold text-white">Hide my name in 1-on-1 Stranger Chats</p>
+              <p className="text-[11px] text-slate-400">
+                Shows you as Anonymous #XXXX to strangers
+              </p>
+            </div>
+          </div>
+          <span
+            className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+              anonymousMode ? 'bg-cyan-400 text-slate-950' : 'bg-white/10 text-slate-300'
+            }`}
+          >
+            {anonymousMode ? 'ON' : 'OFF'}
+          </span>
+        </button>
+
+        <button
           type="submit"
           disabled={saving}
           className="w-full rounded-xl bg-gradient-to-r from-violet-600 via-fuchsia-600 to-cyan-500 py-3 text-sm font-bold text-white shadow-lg transition hover:brightness-110 disabled:opacity-50"
@@ -296,7 +331,15 @@ export function NameSetupModal({ user, avatars = [], regions = [], onClose, onSa
   );
 }
 
-export function ProfileModal({ user, avatars = [], regions = [], onClose, onSave }) {
+export function ProfileModal({
+  user,
+  avatars = [],
+  regions = [],
+  anonymousMode = false,
+  onToggleAnonymousMode,
+  onClose,
+  onSave,
+}) {
   const [nickname, setNickname] = useState(user?.nickname || '');
   const [avatar, setAvatar] = useState(user?.avatar || '⚡');
   const [gender, setGender] = useState(user?.gender || 'unspecified');
@@ -398,6 +441,33 @@ export function ProfileModal({ user, avatars = [], regions = [], onClose, onSave
             ))}
           </select>
         </div>
+
+        <button
+          type="button"
+          onClick={() => onToggleAnonymousMode?.(!anonymousMode)}
+          className={`flex w-full items-center justify-between gap-2 rounded-xl border p-3 text-left text-xs transition ${
+            anonymousMode
+              ? 'border-cyan-400/50 bg-cyan-500/15 text-cyan-100'
+              : 'border-white/10 bg-white/[0.03] text-slate-300 hover:bg-white/[0.06]'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            <VenetianMask className="h-4 w-4 shrink-0 text-cyan-300" />
+            <div>
+              <p className="font-bold text-white">Anonymous Mode (1-on-1 Chats)</p>
+              <p className="text-[11px] text-slate-400">
+                Strangers see Anonymous #XXXX instead of your name
+              </p>
+            </div>
+          </div>
+          <span
+            className={`shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+              anonymousMode ? 'bg-cyan-400 text-slate-950' : 'bg-white/10 text-slate-300'
+            }`}
+          >
+            {anonymousMode ? 'ON' : 'OFF'}
+          </span>
+        </button>
 
         <button
           type="submit"
@@ -767,9 +837,9 @@ export function FeedbackModal({ onClose, onSubmit }) {
 
 function ModalShell({ title, onClose, children }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
-      <div className="glass-panel w-full max-w-lg rounded-3xl p-5 shadow-2xl">
-        <div className="mb-4 flex items-center justify-between">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-md sm:p-4">
+      <div className="glass-panel max-h-[88vh] w-full max-w-lg overflow-y-auto rounded-3xl p-4 shadow-2xl sm:p-5">
+        <div className="mb-4 flex items-center justify-between gap-2">
           <h2 className="font-display text-lg font-bold text-white">{title}</h2>
           <button
             onClick={onClose}

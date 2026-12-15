@@ -1,6 +1,20 @@
 @import "tailwindcss";
 
 @layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
+    overscroll-behavior-x: none;
+  }
+
+  html,
+  body {
+    touch-action: pan-y pinch-zoom;
+  }
+
   body {
     font-family: 'Inter', system-ui, -apple-system, sans-serif;
     background:
@@ -10,7 +24,6 @@
       #07070d;
     min-height: 100vh;
     color: #f8fafc;
-    overflow-x: hidden;
   }
 
   h1, h2, h3, .font-display {

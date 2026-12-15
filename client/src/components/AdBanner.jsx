@@ -32,14 +32,14 @@ export default function AdBanner({ className = '' }) {
   return (
     <div
       ref={hostRef}
-      className={`min-h-[60px] w-full overflow-hidden rounded-xl border border-white/10 bg-black/30 p-2 ${className}`}
+      className={`min-h-[60px] w-full max-w-full overflow-hidden rounded-xl border border-white/10 bg-black/30 p-2 [&_*]:max-w-full ${className}`}
     />
   );
 }
 
 export function Banner320x50({ className = '' }) {
   return (
-    <div className={`flex w-full justify-center overflow-hidden ${className}`}>
+    <div className={`flex w-full max-w-full justify-center overflow-hidden ${className}`}>
       <iframe
         title="Sponsored Banner"
         src="/ad-banner.html"

@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   Sparkles,
   Users,
+  VenetianMask,
   Video,
   X,
   Zap,
@@ -76,9 +77,14 @@ export default function MatchLobby({
   setWantRegion,
   useBoost,
   setUseBoost,
+  anonymousMode,
+  setAnonymousMode,
+  friendsCount = 0,
   onStartMatch,
   onCancelMatch,
   onOpenGroups,
+  onOpenFriends,
+  onOpenInfo,
   onOpenPro,
   onOpenReferral,
   onOpenPolicy,
@@ -119,21 +125,29 @@ export default function MatchLobby({
       (useBoost ? costs.BOOST_QUEUE || 20 : 0);
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6 sm:py-10">
+    <div className="mx-auto w-full max-w-6xl overflow-x-clip px-3 py-5 sm:px-4 sm:py-10">
       {/* Hero Grid */}
       <div className="animate-fade-up grid gap-6 lg:grid-cols-12 lg:items-start">
         {/* Left: Interactive Configurator */}
-        <div className="space-y-6 lg:col-span-7">
+        <div className="min-w-0 space-y-5 lg:col-span-7">
           <div>
             <div className="mb-3 flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-2 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-200">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
-                <span>100% FREE & UNLIMITED RANDOM CHATS • NO COINS NEEDED</span>
+              <div className="inline-flex items-center gap-2 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3 py-1 text-[11px] font-bold text-emerald-200 sm:text-xs">
+                <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-emerald-400" />
+                <span>100% FREE &amp; UNLIMITED RANDOM CHATS</span>
               </div>
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/25 bg-violet-500/10 px-3 py-1 text-xs font-semibold text-violet-200">
-                <Sparkles className="h-3.5 w-3.5 text-violet-400" />
-                <span>No Login Required</span>
-              </div>
+              <button
+                type="button"
+                onClick={() => setAnonymousMode?.(!anonymousMode)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold transition sm:text-xs ${
+                  anonymousMode
+                    ? 'border-cyan-400/50 bg-cyan-500/20 text-cyan-100'
+                    : 'border-violet-400/25 bg-violet-500/10 text-violet-200 hover:bg-violet-500/20'
+                }`}
+              >
+                <VenetianMask className="h-3.5 w-3.5 text-cyan-300" />
+                <span>{anonymousMode ? 'Anonymous Mode: ON' : 'Anonymous Online Chat'}</span>
+              </button>
             </div>
             <h1 className="font-display text-3xl font-bold tracking-tight text-white sm:text-5xl">
               Meet strangers.{' '}
@@ -149,18 +163,34 @@ export default function MatchLobby({
 
             {/* Eye-catching Quick Feature Pills */}
             <div className="mt-4 flex flex-wrap gap-2">
-              <span className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200">
-                ⚡ Instant Free Chat
-              </span>
-              <span className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200">
-                🎵 Songs & Movies Sync
-              </span>
-              <span className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200">
-                🎓 Student Study Groups
-              </span>
-              <span className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200">
-                💚 Keep Friends Forever
-              </span>
+              <button
+                type="button"
+                onClick={() => onOpenInfo?.('starters')}
+                className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-cyan-400/40 hover:bg-white/[0.08]"
+              >
+                💬 Conversation Starters
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenInfo?.('quiz')}
+                className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-violet-400/40 hover:bg-white/[0.08]"
+              >
+                🎯 Friend Vibe Quiz
+              </button>
+              <button
+                type="button"
+                onClick={onOpenGroups}
+                className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-emerald-400/40 hover:bg-white/[0.08]"
+              >
+                🎓 Student Groups
+              </button>
+              <button
+                type="button"
+                onClick={onOpenFriends}
+                className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-fuchsia-400/40 hover:bg-white/[0.08]"
+              >
+                💚 Private Chat {friendsCount > 0 ? `(${friendsCount})` : ''}
+              </button>
             </div>
           </div>
 
@@ -226,8 +256,8 @@ export default function MatchLobby({
                 value={tagInput}
                 onChange={(e) => setTagInput(e.target.value)}
                 onKeyDown={handleTagKeyDown}
-                placeholder="Type interest + Enter (e.g. coding, bollywood, jee)..."
-                className="min-w-[180px] flex-1 bg-transparent px-1 py-1 text-xs text-white placeholder:text-slate-500 focus:outline-none"
+                placeholder="Type interest + Enter (e.g. coding, music, jee)..."
+                className="min-w-0 w-full flex-1 bg-transparent px-1 py-1 text-xs text-white placeholder:text-slate-500 focus:outline-none sm:min-w-[160px]"
               />
               {tagInput.trim() && (
                 <button
@@ -258,6 +288,51 @@ export default function MatchLobby({
               })}
             </div>
           </div>
+
+          {/* Anonymous Chat Toggle Card */}
+          <button
+            type="button"
+            onClick={() => setAnonymousMode?.(!anonymousMode)}
+            className={`flex w-full items-center justify-between gap-3 rounded-2xl border p-3.5 text-left transition ${
+              anonymousMode
+                ? 'border-cyan-400/50 bg-gradient-to-r from-cyan-500/15 to-violet-500/15 shadow-lg shadow-cyan-500/10'
+                : 'border-white/10 bg-white/[0.03] hover:border-white/20 hover:bg-white/[0.06]'
+            }`}
+          >
+            <div className="flex min-w-0 items-center gap-3">
+              <div
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                  anonymousMode ? 'bg-cyan-400/20 text-cyan-300' : 'bg-white/10 text-slate-300'
+                }`}
+              >
+                <VenetianMask className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <p className="font-display text-xs font-bold text-white sm:text-sm">
+                    Anonymous Online Chat
+                  </p>
+                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                    FREE
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  {anonymousMode
+                    ? 'Active: Strangers see Anonymous #XXXX instead of your name'
+                    : 'Tap to hide your nickname & chat 100% anonymously'}
+                </p>
+              </div>
+            </div>
+            <span
+              className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-bold ${
+                anonymousMode
+                  ? 'bg-cyan-400 text-slate-950'
+                  : 'border border-white/15 bg-white/5 text-slate-300'
+              }`}
+            >
+              {anonymousMode ? 'ON' : 'OFF'}
+            </span>
+          </button>
 
           {/* CTA Button or Searching Radar */}
           {!isSearching ? (
@@ -317,7 +392,7 @@ export default function MatchLobby({
         </div>
 
         {/* Right: VIP Filters, Highlight Cards & Student Groups Shortcut */}
-        <div className="space-y-4 lg:col-span-5">
+        <div className="min-w-0 space-y-4 lg:col-span-5">
           {/* Country (Free) & Gender (Paid VIP) Filters + Priority Boost */}
           <div className="glass-card rounded-2xl p-5">
             <div className="mb-4 flex items-center justify-between">
@@ -438,8 +513,8 @@ export default function MatchLobby({
 
           {/* Refer & Earn Viral Card */}
           <div className="glass-card rounded-2xl border-cyan-400/25 bg-gradient-to-r from-cyan-950/35 to-violet-950/35 p-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex min-w-0 items-start gap-3">
                 <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-500/20 text-cyan-300">
                   <Gift className="h-5 w-5" />
                 </div>

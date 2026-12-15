@@ -25,7 +25,7 @@ export default function FriendsView({
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-6">
+    <div className="mx-auto w-full max-w-6xl overflow-x-clip px-3 py-6 sm:px-4">
       <div className="mb-5">
         <h1 className="font-display text-2xl font-bold text-white">Mutual Vibe Matches</h1>
         <p className="text-xs text-slate-400 sm:text-sm">
@@ -52,7 +52,7 @@ export default function FriendsView({
       ) : (
         <div className="grid gap-4 lg:grid-cols-12">
           {/* Friends Sidebar */}
-          <div className="glass-card space-y-2 rounded-2xl p-3 lg:col-span-4">
+          <div className="glass-card min-w-0 space-y-2 rounded-2xl p-3 lg:col-span-4">
             {friends.map((f) => {
               const selected = activeFriend?.id === f.id;
               return (
@@ -79,7 +79,7 @@ export default function FriendsView({
           </div>
 
           {/* Direct Chat Pane */}
-          <div className="glass-card flex h-[480px] flex-col overflow-hidden rounded-2xl lg:col-span-8">
+          <div className="glass-card flex h-[480px] min-w-0 flex-col overflow-hidden rounded-2xl lg:col-span-8">
             {activeFriend ? (
               <>
                 <div className="flex items-center gap-3 border-b border-white/10 px-4 py-3">
@@ -120,7 +120,7 @@ export default function FriendsView({
                     value={text}
                     onChange={(e) => setText(e.target.value)}
                     placeholder={`Message ${activeFriend.nickname}...`}
-                    className="flex-1 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-xs text-white focus:border-violet-400 focus:outline-none sm:text-sm"
+                    className="min-w-0 flex-1 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-xs text-white focus:border-violet-400 focus:outline-none sm:text-sm"
                   />
                   <button
                     type="submit"
