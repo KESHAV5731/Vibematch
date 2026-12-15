@@ -405,3 +405,88 @@ test('Anonymous Mode masks user display identity in 1-on-1 stranger chats', asyn
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('AI Companions offer free study & chill chat while gating VIP AI personas and AI voice with coins', async () => {
+  const { server, store } = await createApp({ dbPath: ':memory:', databaseUrl: '' });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    const sess = await fetch(`${baseUrl}/api/session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nickname: 'StudentKeshav', region: 'India' }),
+    });
+    const { user, authToken } = await sess.json();
+    assert.equal(user.coins, 100);
+
+    // 1. Free Study AI (Aarav) solves math/study doubt at 0 coins
+    const studyRes = await fetch(`${baseUrl}/api/ai/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-session-token': authToken },
+      body: JSON.stringify({
+        userId: user.id,
+        personaId: 'ai_aarav',
+        message: 'Solve 25 * 4 + 10',
+        topic: 'study',
+      }),
+    });
+    assert.equal(studyRes.status, 200);
+    const studyJson = await studyRes.json();
+    assert.equal(studyJson.ok, true);
+    assert.ok(studyJson.reply.text.includes('110'));
+    assert.equal(store.getUser(user.id).coins, 100);
+
+    // 2. VIP AI Girl (Sofia) requires unlock before chatting
+    const lockedRes = await fetch(`${baseUrl}/api/ai/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-session-token': authToken },
+      body: JSON.stringify({
+        userId: user.id,
+        personaId: 'ai_sofia',
+        message: 'Hola Sofia!',
+      }),
+    });
+    assert.equal(lockedRes.status, 402);
+
+    const unlockVip = await fetch(`${baseUrl}/api/ai/unlock`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-session-token': authToken },
+      body: JSON.stringify({ userId: user.id, featureKey: 'ai_sofia' }),
+    });
+    assert.equal(unlockVip.status, 200);
+    const vipData = await unlockVip.json();
+    assert.equal(vipData.user.coins, 80);
+
+    const unlockedChat = await fetch(`${baseUrl}/api/ai/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-session-token': authToken },
+      body: JSON.stringify({
+        userId: user.id,
+        personaId: 'ai_sofia',
+        message: 'Hola Sofia!',
+      }),
+    });
+    assert.equal(unlockedChat.status, 200);
+
+    // 3. AI Voice unlock charges 15 coins
+    const unlockVoice = await fetch(`${baseUrl}/api/ai/unlock`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-session-token': authToken },
+      body: JSON.stringify({ userId: user.id, featureKey: 'ai_voice' }),
+    });
+    assert.equal(unlockVoice.status, 200);
+    const voiceData = await unlockVoice.json();
+    assert.equal(voiceData.user.coins, 65);
+    assert.ok(voiceData.features.includes('ai_voice'));
+
+    const listRes = await fetch(`${baseUrl}/api/ai/personas?userId=${user.id}`);
+    const listJson = await listRes.json();
+    assert.equal(listJson.voiceUnlocked, true);
+    assert.equal(listJson.personas.find((p) => p.id === 'ai_sofia').unlocked, true);
+  } finally {
+    store.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

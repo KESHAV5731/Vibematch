@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
+  Bot,
   Check,
   ChevronDown,
   Compass,
@@ -173,12 +174,30 @@ export default function InfoModal({
                   }}
                 />
                 <QuickCard
-                  icon={<Users className="h-4 w-4 text-violet-300" />}
+                  icon={<Bot className="h-4 w-4 text-violet-300" />}
+                  title="AI Girls, Boys & Study"
+                  subtitle="Free chat & padhai help"
+                  onClick={() => {
+                    onClose();
+                    onNavigate?.('ai');
+                  }}
+                />
+                <QuickCard
+                  icon={<Users className="h-4 w-4 text-emerald-300" />}
                   title="Community Groups"
                   subtitle="Study & chill rooms"
                   onClick={() => {
                     onClose();
                     onNavigate?.('groups');
+                  }}
+                />
+                <QuickCard
+                  icon={<UserCheck className="h-4 w-4 text-pink-300" />}
+                  title="Private Friends Chat"
+                  subtitle="Mutual Keep matches"
+                  onClick={() => {
+                    onClose();
+                    onNavigate?.('friends');
                   }}
                 />
                 <QuickCard

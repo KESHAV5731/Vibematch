@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import express from 'express';
 import http from 'node:http';
 import path from 'node:path';
@@ -6,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import cors from 'cors';
 import { Server } from 'socket.io';
 import {
+  AI_PERSONAS,
   COIN_PACKS,
   DEFAULT_AVATARS,
   ECONOMY_COSTS,
@@ -16,6 +18,7 @@ import {
   ROOM_CATEGORIES,
   VIBE_STATIONS,
 } from './catalog.js';
+import { generateAiReply } from './aiEngine.js';
 import { createStore } from './db.js';
 import { Matchmaker } from './matchmaker.js';
 import { registerSocketHandlers } from './sockets.js';
@@ -102,8 +105,103 @@ export async function createApp({ dbPath, databaseUrl } = {}) {
       languages: LANGUAGES,
       vibeStations: VIBE_STATIONS,
       roomCategories: ROOM_CATEGORIES,
+      aiPersonas: AI_PERSONAS,
       paymentsEnabled: process.env.ALLOW_PREVIEW_PURCHASES === 'true',
     });
+  });
+
+  app.get('/api/ai/personas', async (req, res) => {
+    const userId = String(req.query.userId || '').trim();
+    const features = userId ? await store.getUnlockedFeatures(userId) : [];
+    const user = userId ? await store.getUser(userId) : null;
+    const isPro = Boolean(user?.isPro);
+    const unlockedSet = new Set(features);
+
+    res.json({
+      personas: AI_PERSONAS.map((p) => ({
+        ...p,
+        unlocked: p.isFree || isPro || unlockedSet.has(p.id),
+      })),
+      voiceCost: ECONOMY_COSTS.AI_VOICE_UNLOCK,
+      voiceUnlocked: isPro || unlockedSet.has('ai_voice'),
+    });
+  });
+
+  app.post('/api/ai/unlock', async (req, res) => {
+    try {
+      const { userId, featureKey } = req.body || {};
+      if (!userId || !featureKey) {
+        return res.status(400).json({ error: 'userId and featureKey are required' });
+      }
+      if (!(await requireSession(req, res, userId))) return;
+
+      let cost = 0;
+      let txType = 'ai_unlock';
+      if (featureKey === 'ai_voice') {
+        cost = ECONOMY_COSTS.AI_VOICE_UNLOCK;
+        txType = 'ai_voice_unlock';
+      } else {
+        const persona = AI_PERSONAS.find((p) => p.id === featureKey);
+        if (!persona) return res.status(404).json({ error: 'AI persona not found' });
+        cost = persona.entryCoins;
+        txType = 'ai_persona_unlock';
+      }
+
+      const result = await store.unlockFeature(userId, featureKey, cost, txType);
+      res.json(result);
+    } catch (err) {
+      res.status(err.message === 'INSUFFICIENT_COINS' ? 402 : 400).json({ error: err.message });
+    }
+  });
+
+  app.post('/api/ai/chat', strictLimiter, async (req, res) => {
+    try {
+      const { userId, personaId, message, history = [], topic } = req.body || {};
+      const persona = AI_PERSONAS.find((p) => p.id === personaId);
+      if (!persona) return res.status(404).json({ error: 'AI companion not found' });
+      if (!message || !String(message).trim()) {
+        return res.status(400).json({ error: 'Message is required' });
+      }
+
+      let user = null;
+      if (userId) {
+        if (!(await requireSession(req, res, userId))) return;
+        user = await store.getUser(userId);
+      }
+
+      if (!persona.isFree) {
+        if (!user) {
+          return res.status(401).json({ error: 'Session required for VIP AI companions.' });
+        }
+        const features = await store.getUnlockedFeatures(user.id);
+        if (!user.isPro && !features.includes(persona.id)) {
+          return res.status(402).json({ error: 'UNLOCK_REQUIRED', requiredCoins: persona.entryCoins });
+        }
+      }
+
+      const reply = await generateAiReply({
+        persona,
+        message,
+        history,
+        topic: topic || persona.defaultTopic,
+        userName: user?.nickname || 'Friend',
+      });
+
+      res.json({
+        ok: true,
+        reply: {
+          id: randomUUID(),
+          sender: 'ai',
+          personaId: persona.id,
+          senderName: persona.name,
+          text: reply.text,
+          engine: reply.engine,
+          createdAt: Date.now(),
+        },
+      });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
   });
 
   app.post('/api/translate', strictLimiter, async (req, res) => {

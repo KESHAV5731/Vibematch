@@ -1,10 +1,10 @@
 import {
   BookOpen,
+  Bot,
   Coins,
   Crown,
   Flame,
   Home,
-  MessageCircle,
   MessageSquareHeart,
   Share2,
   Sparkles,
@@ -18,7 +18,6 @@ export default function Navbar({
   activeTab,
   isInChat,
   onTabChange,
-  onQuickChat,
   onOpenExplore,
   friendsCount,
   onOpenWallet,
@@ -66,6 +65,12 @@ export default function Navbar({
               onClick={() => onTabChange('match')}
               icon={<Flame className="h-4 w-4" />}
               label="1-on-1 Match"
+            />
+            <NavPill
+              active={activeTab === 'ai'}
+              onClick={() => onTabChange('ai')}
+              icon={<Bot className="h-4 w-4" />}
+              label="AI Chat"
             />
             <NavPill
               active={activeTab === 'groups'}
@@ -154,11 +159,10 @@ export default function Navbar({
           label="Home"
         />
         <MobilePillBtn
-          active={isInChat || activeTab === 'friends'}
-          onClick={onQuickChat}
-          icon={<MessageCircle className="h-4 w-4" />}
-          label={isInChat ? 'Live' : 'Chat'}
-          badge={friendsCount > 0 && !isInChat ? friendsCount : null}
+          active={activeTab === 'ai'}
+          onClick={() => onTabChange('ai')}
+          icon={<Bot className="h-4 w-4" />}
+          label="AI Bots"
         />
         <MobilePillBtn
           active={activeTab === 'groups'}

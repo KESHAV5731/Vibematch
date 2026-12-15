@@ -78,6 +78,11 @@ export default function Footer({
                 </FooterBtn>
               </li>
               <li>
+                <FooterBtn onClick={() => onNavigate?.('ai')}>
+                  AI Girls &amp; Boys Chat
+                </FooterBtn>
+              </li>
+              <li>
                 <FooterBtn onClick={() => onStartQuickChat?.({ mode: 'text', region: 'Global' })}>
                   Random Chat
                 </FooterBtn>
@@ -109,6 +114,9 @@ export default function Footer({
             <ul className="mt-3.5 space-y-2.5 text-xs text-slate-300 sm:text-sm">
               <li>
                 <FooterBtn onClick={() => onNavigate?.('groups')}>Community Groups</FooterBtn>
+              </li>
+              <li>
+                <FooterBtn onClick={() => onNavigate?.('ai')}>Free AI Study Buddy</FooterBtn>
               </li>
               <li>
                 <FooterBtn onClick={() => onOpenInfo?.('starters')}>Conversation Starters</FooterBtn>

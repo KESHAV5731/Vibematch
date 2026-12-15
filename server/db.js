@@ -557,6 +557,49 @@ export class VibeStore {
     }));
   }
 
+  getUnlockedFeatures(userId) {
+    if (!userId) return [];
+    return this.db
+      .prepare("SELECT room_id FROM room_access WHERE user_id = ? AND room_id LIKE 'feat:%'")
+      .all(userId)
+      .map((r) => r.room_id.slice(5));
+  }
+
+  unlockFeature(userId, featureKey, cost = 0, txType = 'feature_unlock') {
+    const user = this.ensureUser(userId);
+    const key = `feat:${String(featureKey || '').trim()}`;
+    const existing = this.db
+      .prepare('SELECT 1 FROM room_access WHERE room_id = ? AND user_id = ?')
+      .get(key, userId);
+
+    if (existing || user.isPro || cost <= 0) {
+      if (!existing && cost <= 0) {
+        this.db
+          .prepare('INSERT OR IGNORE INTO room_access (room_id, user_id, granted_at) VALUES (?, ?, ?)')
+          .run(key, userId, Date.now());
+      }
+      return { unlocked: true, user, features: this.getUnlockedFeatures(userId) };
+    }
+
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const fresh = this.db.prepare('SELECT coins FROM users WHERE id = ?').get(userId);
+      if (!fresh || fresh.coins < cost) throw new Error('INSUFFICIENT_COINS');
+
+      this.db.prepare('UPDATE users SET coins = coins - ? WHERE id = ?').run(cost, userId);
+      this.#logTx(userId, txType, -cost, { featureKey });
+      this.db
+        .prepare('INSERT OR IGNORE INTO room_access (room_id, user_id, granted_at) VALUES (?, ?, ?)')
+        .run(key, userId, Date.now());
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+
+    return { unlocked: true, user: this.getUser(userId), features: this.getUnlockedFeatures(userId) };
+  }
+
   createRoom({
     hostId,
     title,

@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   BookOpen,
+  Bot,
   Check,
   Copy,
   Crown,
@@ -82,6 +83,8 @@ export default function MatchLobby({
   friendsCount = 0,
   onStartMatch,
   onCancelMatch,
+  onOpenAi,
+  onOpenAiFallback,
   onOpenGroups,
   onOpenFriends,
   onOpenInfo,
@@ -92,6 +95,16 @@ export default function MatchLobby({
 }) {
   const [tagInput, setTagInput] = useState('');
   const [copiedRef, setCopiedRef] = useState(false);
+  const [showAiFallback, setShowAiFallback] = useState(false);
+
+  useEffect(() => {
+    if (!isSearching) {
+      setShowAiFallback(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setShowAiFallback(true), 8000);
+    return () => clearTimeout(timer);
+  }, [isSearching]);
 
   const handleCopyLink = () => {
     const code = user?.referralCode || '';
@@ -355,29 +368,47 @@ export default function MatchLobby({
               )}
             </button>
           ) : (
-            <div className="glass-card flex items-center justify-between rounded-2xl border-violet-400/30 p-4">
-              <div className="flex items-center gap-4">
-                <div className="relative flex h-12 w-12 items-center justify-center">
-                  <span className="animate-pulse-ring absolute inset-0 rounded-full bg-violet-500/40" />
-                  <span className="relative flex h-9 w-9 items-center justify-center rounded-full bg-violet-600 text-white">
-                    <Sparkles className="h-4 w-4 animate-spin" />
-                  </span>
+            <div className="glass-card space-y-3 rounded-2xl border-violet-400/30 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+                  <div className="relative flex h-12 w-12 shrink-0 items-center justify-center">
+                    <span className="animate-pulse-ring absolute inset-0 rounded-full bg-violet-500/40" />
+                    <span className="relative flex h-9 w-9 items-center justify-center rounded-full bg-violet-600 text-white">
+                      <Sparkles className="h-4 w-4 animate-spin" />
+                    </span>
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-display text-sm font-bold text-white">
+                      Finding your best stranger match...
+                    </p>
+                    <p className="truncate text-xs text-slate-400">
+                      Mode: {mode.toUpperCase()} •{' '}
+                      {interests.length ? interests.join(', ') : 'Any vibe'}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <p className="font-display text-sm font-bold text-white">
-                    Finding your best stranger match...
-                  </p>
-                  <p className="text-xs text-slate-400">
-                    Mode: {mode.toUpperCase()} • {interests.length ? interests.join(', ') : 'Any vibe'}
-                  </p>
-                </div>
+                <button
+                  onClick={onCancelMatch}
+                  className="shrink-0 rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-bold text-slate-200 hover:bg-rose-500/20 hover:text-rose-200"
+                >
+                  Cancel
+                </button>
               </div>
-              <button
-                onClick={onCancelMatch}
-                className="rounded-xl border border-white/15 bg-white/5 px-4 py-2 text-xs font-bold text-slate-200 hover:bg-rose-500/20 hover:text-rose-200"
-              >
-                Cancel
-              </button>
+
+              {showAiFallback && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-400/30 bg-cyan-500/10 px-3 py-2.5 text-xs">
+                  <span className="text-cyan-100">
+                    Queue quiet right now? Chat free with AI Girls, Boys or Study AI!
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onOpenAiFallback}
+                    className="rounded-lg bg-cyan-400 px-3 py-1.5 text-[11px] font-bold text-slate-950 hover:bg-cyan-300"
+                  >
+                    Try AI Chat (Free) →
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -505,6 +536,30 @@ export default function MatchLobby({
                   </h3>
                   <p className="mt-1 text-xs text-slate-400">
                     Create or join JEE/Coding study halls, chill addas, or watch rooms.
+                  </p>
+                </div>
+              </div>
+            </button>
+
+            <button
+              onClick={onOpenAi}
+              className="glass-card group flex items-center justify-between rounded-2xl border-violet-400/25 p-4 text-left transition hover:border-violet-400/50 sm:col-span-2 lg:col-span-1"
+            >
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-500/20 text-violet-300">
+                  <Bot className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h3 className="font-display text-sm font-bold text-white group-hover:text-violet-200">
+                      AI Girls, Boys &amp; Study Bots →
+                    </h3>
+                    <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                      FREE CHAT
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-400">
+                    24/7 padhai doubts, English practice, chill talks &amp; paid AI voice replies.
                   </p>
                 </div>
               </div>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import AgeGateModal from './components/AgeGateModal';
+import AiCompanionView from './components/AiCompanionView';
 import ChatStage from './components/ChatStage';
 import Footer from './components/Footer';
 import FriendsView from './components/FriendsView';
@@ -70,6 +71,14 @@ export default function App() {
   const [activeFriend, setActiveFriend] = useState(null);
   const [directMessages, setDirectMessages] = useState([]);
 
+  // AI Companion State
+  const [aiPersonas, setAiPersonas] = useState([]);
+  const [aiVoiceCost, setAiVoiceCost] = useState(15);
+  const [aiVoiceUnlocked, setAiVoiceUnlocked] = useState(false);
+  const [activeAiPersona, setActiveAiPersona] = useState(null);
+  const [aiMessages, setAiMessages] = useState([]);
+  const [aiTyping, setAiTyping] = useState(false);
+
   // Modals
   const [ageVerified, setAgeVerified] = useState(
     () => localStorage.getItem('vibematch_age_verified_v1') === 'true'
@@ -112,6 +121,17 @@ export default function App() {
     setRooms(data.rooms || []);
   }, []);
 
+  const refreshAi = useCallback(async (userId) => {
+    const data = await apiFetch(`/api/ai/personas?userId=${encodeURIComponent(userId || '')}`).catch(
+      () => null
+    );
+    if (data?.personas) {
+      setAiPersonas(data.personas);
+      setAiVoiceCost(data.voiceCost || 15);
+      setAiVoiceUnlocked(Boolean(data.voiceUnlocked));
+    }
+  }, []);
+
   // Initial catalog + socket setup
   useEffect(() => {
     apiFetch('/api/catalog').then(setCatalog).catch(() => {});
@@ -145,6 +165,7 @@ export default function App() {
               }
               refreshFriends(res.user.id);
               refreshRooms(res.user.id);
+              refreshAi(res.user.id);
             } else if (res?.error === 'INVALID_SESSION_TOKEN' && uid) {
               clearSavedSession();
               authenticate('', '');
@@ -293,7 +314,7 @@ export default function App() {
       webrtcRef.current.stopAllMedia();
       s.disconnect();
     };
-  }, [refreshFriends, refreshRooms, showToast]);
+  }, [refreshAi, refreshFriends, refreshRooms, showToast]);
 
   // Actions
   const handleToggleAnonymousMode = useCallback((nextVal) => {
@@ -682,6 +703,76 @@ export default function App() {
     socket?.emit('dm:send', { toId, text });
   };
 
+  // AI Companion Handlers
+  const handleSelectAiPersona = (persona) => {
+    setActiveAiPersona(persona);
+    setAiMessages([
+      {
+        id: `ai_greet_${persona.id}_${Date.now()}`,
+        sender: 'ai',
+        text: persona.greeting,
+        engine: 'smart-builtin',
+      },
+    ]);
+  };
+
+  const handleUnlockAiFeature = async (featureKey, cost) => {
+    if (!user?.id) return false;
+    try {
+      const res = await apiFetch('/api/ai/unlock', {
+        method: 'POST',
+        body: JSON.stringify({ userId: user.id, featureKey }),
+      });
+      if (res.user) setUser(res.user);
+      await refreshAi(user.id);
+      showToast(
+        featureKey === 'ai_voice'
+          ? 'AI Voice Replies unlocked! Tap Listen or toggle AI Voice ON.'
+          : 'VIP AI Companion unlocked!',
+        'success'
+      );
+      return true;
+    } catch (err) {
+      if (err.message === 'INSUFFICIENT_COINS') {
+        showToast(`Need ${cost} coins! Claim Daily +35 or Watch Ad +25.`, 'info');
+        openWallet();
+      } else {
+        showToast(err.message || 'Could not unlock AI feature', 'error');
+      }
+      return false;
+    }
+  };
+
+  const handleSendAiMessage = async (personaId, text, topic) => {
+    const userMsg = {
+      id: `user_ai_${Date.now()}`,
+      sender: 'user',
+      text: text.trim(),
+    };
+    const nextHistory = [...aiMessages, userMsg];
+    setAiMessages(nextHistory);
+    setAiTyping(true);
+    try {
+      const res = await apiFetch('/api/ai/chat', {
+        method: 'POST',
+        body: JSON.stringify({
+          userId: user?.id,
+          personaId,
+          message: text.trim(),
+          history: nextHistory.slice(-8),
+          topic,
+        }),
+      });
+      if (res?.reply) {
+        setAiMessages((prev) => [...prev, res.reply]);
+      }
+    } catch (err) {
+      showToast(err.message || 'AI companion busy — try again.', 'error');
+    } finally {
+      setAiTyping(false);
+    }
+  };
+
   const handleSubmitFeedback = async ({ rating, category, message }) => {
     try {
       await apiFetch('/api/feedback', {
@@ -703,6 +794,7 @@ export default function App() {
     modal,
     activeRoom,
     activeFriend,
+    activeAiPersona,
     isSearching,
     match,
     activeTab,
@@ -755,6 +847,11 @@ export default function App() {
         window.history.pushState({ vibematchGuard: true }, '');
         return;
       }
+      if (s.activeAiPersona) {
+        setActiveAiPersona(null);
+        window.history.pushState({ vibematchGuard: true }, '');
+        return;
+      }
       if (s.isSearching) {
         s.handleCancelMatch();
         window.history.pushState({ vibematchGuard: true }, '');
@@ -796,6 +893,7 @@ export default function App() {
       Boolean(modal) ||
       Boolean(activeRoom) ||
       Boolean(activeFriend) ||
+      Boolean(activeAiPersona) ||
       isSearching ||
       Boolean(match) ||
       activeTab !== 'match';
@@ -806,7 +904,17 @@ export default function App() {
         // Ignore
       }
     }
-  }, [showPolicy, infoSection, modal, activeRoom, activeFriend, isSearching, match, activeTab]);
+  }, [
+    showPolicy,
+    infoSection,
+    modal,
+    activeRoom,
+    activeFriend,
+    activeAiPersona,
+    isSearching,
+    match,
+    activeTab,
+  ]);
 
   return (
     <div className="relative min-h-screen w-full max-w-full overflow-x-clip pb-28 sm:pb-10">
@@ -827,13 +935,7 @@ export default function App() {
           setActiveTab(tab);
           if (tab === 'friends' && user?.id) refreshFriends(user.id);
           if (tab === 'groups' && user?.id) refreshRooms(user.id);
-        }}
-        onQuickChat={() => {
-          if (match) {
-            setActiveTab('match');
-          } else {
-            handleStartQuickChat({ anonymous: true });
-          }
+          if (tab === 'ai') refreshAi(user?.id);
         }}
         onOpenExplore={() => setInfoSection('exploreHub')}
         friendsCount={friends.length}
@@ -914,6 +1016,15 @@ export default function App() {
               friendsCount={friends.length}
               onStartMatch={() => handleStartMatch()}
               onCancelMatch={handleCancelMatch}
+              onOpenAi={() => {
+                setActiveTab('ai');
+                refreshAi(user?.id);
+              }}
+              onOpenAiFallback={() => {
+                handleCancelMatch();
+                setActiveTab('ai');
+                refreshAi(user?.id);
+              }}
               onOpenGroups={() => setActiveTab('groups')}
               onOpenFriends={() => {
                 setActiveTab('friends');
@@ -927,6 +1038,22 @@ export default function App() {
             />
           )}
         </>
+      )}
+
+      {activeTab === 'ai' && (
+        <AiCompanionView
+          user={user}
+          personas={aiPersonas.length ? aiPersonas : catalog.aiPersonas || []}
+          voiceCost={aiVoiceCost}
+          voiceUnlocked={aiVoiceUnlocked}
+          activePersona={activeAiPersona}
+          messages={aiMessages}
+          isTyping={aiTyping}
+          onSelectPersona={handleSelectAiPersona}
+          onLeavePersona={() => setActiveAiPersona(null)}
+          onUnlockFeature={handleUnlockAiFeature}
+          onSendMessage={handleSendAiMessage}
+        />
       )}
 
       {activeTab === 'groups' && (
@@ -1047,6 +1174,7 @@ export default function App() {
             setActiveTab(tab);
             if (tab === 'friends' && user?.id) refreshFriends(user.id);
             if (tab === 'groups' && user?.id) refreshRooms(user.id);
+            if (tab === 'ai') refreshAi(user?.id);
             window.scrollTo({ top: 0, behavior: 'smooth' });
           }}
           onStartQuickChat={handleStartQuickChat}
@@ -1071,6 +1199,7 @@ export default function App() {
               setActiveTab(target);
               if (target === 'friends' && user?.id) refreshFriends(user.id);
               if (target === 'groups' && user?.id) refreshRooms(user.id);
+              if (target === 'ai') refreshAi(user?.id);
             }
           }}
           onOpenPolicy={() => setShowPolicy(true)}

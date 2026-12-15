@@ -562,6 +562,60 @@ export class PostgresStore {
     }));
   }
 
+  async getUnlockedFeatures(userId) {
+    if (!userId) return [];
+    const { rows } = await this.pool.query(
+      "SELECT room_id FROM room_access WHERE user_id = $1 AND room_id LIKE 'feat:%'",
+      [userId]
+    );
+    return rows.map((r) => r.room_id.slice(5));
+  }
+
+  async unlockFeature(userId, featureKey, cost = 0, txType = 'feature_unlock') {
+    const user = await this.ensureUser(userId);
+    const key = `feat:${String(featureKey || '').trim()}`;
+    const existing = await this.pool.query(
+      'SELECT 1 FROM room_access WHERE room_id = $1 AND user_id = $2',
+      [key, userId]
+    );
+
+    if (existing.rows[0] || user.isPro || cost <= 0) {
+      if (!existing.rows[0] && cost <= 0) {
+        await this.pool.query(
+          'INSERT INTO room_access (room_id, user_id, granted_at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+          [key, userId, Date.now()]
+        );
+      }
+      return { unlocked: true, user, features: await this.getUnlockedFeatures(userId) };
+    }
+
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const fresh = await client.query('SELECT coins FROM users WHERE id = $1 FOR UPDATE', [userId]);
+      if (!fresh.rows[0] || fresh.rows[0].coins < cost) throw new Error('INSUFFICIENT_COINS');
+
+      await client.query('UPDATE users SET coins = coins - $1 WHERE id = $2', [cost, userId]);
+      await this.#logTx(client, userId, txType, -cost, { featureKey });
+      await client.query(
+        'INSERT INTO room_access (room_id, user_id, granted_at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+        [key, userId, Date.now()]
+      );
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+
+    return {
+      unlocked: true,
+      user: await this.getUser(userId),
+      features: await this.getUnlockedFeatures(userId),
+    };
+  }
+
   async createRoom({
     hostId,
     title,
